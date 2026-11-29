@@ -21,27 +21,25 @@
  */
  //oggplay.c
 /*
- * Tiny Ogg Vorbis player: audio.c for output, and for decoding either
- *   minivorbis (libogg + libvorbis), the default, or
- *   stb_vorbis, much smaller: build with -DOGGPLAY_STB (make VORBIS=stb).
+ * Tiny Ogg Vorbis player: nothings/stb_vorbis for decoding, audio.c
+ * for output.
  *
  *   oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
  *   oggplay -p [-q] [-r N] file.ogg > out.raw
  *
  *   -q      quiet: no messages from oggplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
- *           (--loop N is the same; files only, not pipes)
+ *           (--loop N is the same)
  *   -b B    use only this audio backend
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Mono and stereo play as they are; 3 to 8 channels are mixed down to
  * stereo. Ctrl-C stops at once; a second Ctrl-C kills it.
  *
- * minivorbis: chained files (several streams in one, e.g. at other
- *   rates) play through; -r needs a file, not a pipe.
- * stb_vorbis: reads the whole file into memory first, so -r also works
- *   from a pipe; plays only the first stream of a chained file; no
- *   files from encoders before 2004 (floor 0).
+ * The whole file is read into memory first, so -r works from a pipe
+ * too. stb_vorbis plays only the first stream of a chained file (one
+ * file of several streams) and no files from encoders before 2004
+ * (floor 0); ogg123 and SoX play those.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -53,13 +51,18 @@
 #include <string.h>
 #include <unistd.h>
 
-#ifdef OGGPLAY_STB
-#define STB_VORBIS_HEADER_ONLY
-#include "third_party/stb_vorbis.c"
-#else
-#define OV_EXCLUDE_STATIC_CALLBACKS
-#include "third_party/minivorbis.h"
+/*
+ * In POSIX mode math.h may not define M_PI; stb_vorbis would then use
+ * its own float value, which is less exact.
+ */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
 #endif
+/* decoding from memory only: no push API, no stdio, no comment tags */
+#define STB_VORBIS_NO_PUSHDATA_API
+#define STB_VORBIS_NO_STDIO
+#define STB_VORBIS_NO_COMMENTS
+#include "third_party/stb_vorbis.c"
 #include "audio/audio.h"
 
 #define PIPE_RATE 44100
@@ -246,15 +249,13 @@ static void usage(void) {
  *   dec_read(buf, max, &channels, &rate)
  *                        interleaved samples: frames > 0, 0 at the end,
  *                        -1 after printing an error
- *   dec_rewind()         back to the start: 0, or -1 (pipe)
+ *   dec_rewind()         back to the start: 0, or -1
  *   dec_close()
  */
 static const char *channels_name(int channels) {
     return channels == 1 ? "mono" :
            channels == 2 ? "stereo" : "multichannel (mixed down)";
 }
-
-#ifdef OGGPLAY_STB
 
 static unsigned char *stb_data;
 static stb_vorbis *stb_v;
@@ -353,115 +354,6 @@ static void dec_close(void) {
     stb_data = NULL;
 }
 
-#else /* minivorbis */
-
-static OggVorbis_File vf;
-static int vf_open, vf_section = -1, vf_channels, vf_rate;
-static const char *vf_path;
-
-/* stdio callbacks for vorbisfile; close only when we opened the file */
-static size_t cb_read(void *p, size_t size, size_t n, void *f) {
-    return fread(p, size, n, (FILE *)f);
-}
-
-/* fseek/ftell, not fseeko: older uClibc lacks it; files up to 2 GB */
-static int cb_seek(void *f, ogg_int64_t off, int whence) {
-    return fseek((FILE *)f, (long)off, whence);     /* fails on pipes: */
-}                                                   /* then not seekable */
-
-static int cb_close(void *f) {
-    return fclose((FILE *)f);
-}
-
-static long cb_tell(void *f) {
-    return ftell((FILE *)f);
-}
-
-static int host_big_endian(void) {
-    const uint16_t one = 1;
-    return *(const unsigned char *)&one == 0;
-}
-
-static int dec_open(const char *path) {
-    int from_stdin = strcmp(path, "-") == 0;
-    FILE *f = from_stdin ? stdin : fopen(path, "rb");
-    ov_callbacks cb;
-
-    vf_path = path;
-    if (!f) {
-        fprintf(stderr, "oggplay: %s: %s\n", path, strerror(errno));
-        return -1;
-    }
-    /* on success vf owns f: ov_clear() closes it (not stdin) */
-    cb.read_func = cb_read;
-    cb.seek_func = cb_seek;
-    cb.close_func = from_stdin ? NULL : cb_close;
-    cb.tell_func = cb_tell;
-    if (ov_open_callbacks(f, &vf, NULL, 0, cb) < 0) {
-        fprintf(stderr, "oggplay: %s: not an Ogg Vorbis file\n", path);
-        if (!from_stdin)
-            fclose(f);
-        return -1;
-    }
-    vf_open = 1;
-    return 0;
-}
-
-static void dec_describe(const char *path) {
-    vorbis_info *vi = ov_info(&vf, -1);
-    long kbps = ov_bitrate(&vf, -1);
-
-    if (vi)
-        fprintf(stderr, "oggplay: %s: %ld Hz, %s, %ld kbit/s\n", path,
-                vi->rate, channels_name(vi->channels),
-                kbps > 0 ? kbps / 1000 : 0);
-}
-
-static long dec_read(int16_t *buf, int max, int *channels, int *rate) {
-    for (;;) {
-        int section = -1;
-        long n = ov_read(&vf, (char *)buf, max * (int)sizeof(*buf),
-                         host_big_endian(), 2, 1, &section);
-
-        if (n == OV_HOLE)
-            continue;           /* damaged or missing data; go on */
-        if (n < 0) {
-            if (!stop)
-                fprintf(stderr, "oggplay: %s: decoding error (%ld)\n",
-                        vf_path, n);
-            return -1;
-        }
-        if (n == 0)
-            return 0;
-        if (section != vf_section) {    /* a new link may change format */
-            vorbis_info *li = ov_info(&vf, section);
-
-            if (!li || li->channels < 1 || li->channels > 8) {
-                fprintf(stderr, "oggplay: %s: unsupported channel count\n",
-                        vf_path);
-                return -1;
-            }
-            vf_channels = li->channels;
-            vf_rate = (int)li->rate;
-            vf_section = section;
-        }
-        *channels = vf_channels;
-        *rate = vf_rate;
-        return n / (2 * vf_channels);
-    }
-}
-
-static int dec_rewind(void) {
-    return ov_seekable(&vf) && ov_pcm_seek(&vf, 0) == 0 ? 0 : -1;
-}
-
-static void dec_close(void) {
-    if (vf_open)
-        ov_clear(&vf);
-    vf_open = 0;
-}
-
-#endif
 
 int main(int argc, char **argv) {
     static int16_t pcm[READ_BYTES / 2];
@@ -536,7 +428,7 @@ int main(int argc, char **argv) {
             if (repeat >= 1 && ++pass >= repeat)
                 break;
             if (dec_rewind() < 0) {
-                fprintf(stderr, "oggplay: -r needs a file, not a pipe\n");
+                fprintf(stderr, "oggplay: cannot go back to the start\n");
                 break;
             }
             continue;

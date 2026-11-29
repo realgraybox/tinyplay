@@ -17,7 +17,8 @@
 #   others (.au ...)       play (SoX), aplay, paplay
 # mp3play, oggplay and wavplay are the small static players from tinyplay
 # (https://github.com/realgraybox/tinyplay), for machines that have
-# none of the others.
+# none of the others. oggplay can't play chained Ogg files (several
+# streams in one) or pre-2004 ones; SoX and ogg123 can.
 #
 # Repeats are gapless where the player can loop by itself (SoX's repeat
 # effect, mpg123 --loop, ogg123 --repeat, -r of the tinyplay players);
