@@ -233,8 +233,9 @@ static size_t cb_read(void *p, size_t size, size_t n, void *f) {
     return fread(p, size, n, (FILE *)f);
 }
 
+/* fseek/ftell, not fseeko: older uClibc lacks it; files up to 2 GB */
 static int cb_seek(void *f, ogg_int64_t off, int whence) {
-    return fseeko((FILE *)f, (off_t)off, whence);   /* fails on pipes: */
+    return fseek((FILE *)f, (long)off, whence);     /* fails on pipes: */
 }                                                   /* then not seekable */
 
 static int cb_close(void *f) {
@@ -242,7 +243,7 @@ static int cb_close(void *f) {
 }
 
 static long cb_tell(void *f) {
-    return (long)ftello((FILE *)f);
+    return ftell((FILE *)f);
 }
 
 static int host_big_endian(void) {
