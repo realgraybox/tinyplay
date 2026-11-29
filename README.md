@@ -6,6 +6,7 @@ aplay ...).
 
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
     oggplay     Ogg Vorbis, via minivorbis (libogg + libvorbis)
+                or stb_vorbis (smaller; make VORBIS=stb)
     wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
     tinyplay.sh plays any of these with the best player found
 
@@ -24,6 +25,9 @@ Options:
 
     make CC=i386-linux-uclibc-gcc ARCH=-march=i386
     make BACKENDS=-DAUDIO_HAVE_OSS      # one backend only, smallest
+    make VORBIS=stb                     # oggplay on stb_vorbis
+
+Run "make clean" when changing VORBIS.
 
 BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
@@ -51,9 +55,15 @@ the file has a LAME/Xing header, trims the encoder's silence at both
 ends, so repeats are gapless.
 
 oggplay plays mono and stereo as they are and mixes 3 to 8 channels
-(5.1, 7.1 ...) down to stereo. Chained files (several streams in one
-file, also at different rates) play through. Vorbis is sample exact,
-so repeats are gapless. A file read from a pipe (-) plays once.
+(5.1, 7.1 ...) down to stereo. Vorbis is sample exact, so repeats are
+gapless. It decodes with one of two libraries, chosen at build time:
+
+                     minivorbis (default)     stb_vorbis (VORBIS=stb)
+    code size        libogg + libvorbis       about 40% of that
+    chained files    play through             first stream only
+    pre-2004 files   play                     not supported (floor 0)
+    -r from a pipe   plays once               works (file read to memory)
+    math library     needs sinf/cosf          double functions only
 
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
@@ -68,8 +78,9 @@ mp3play's decoded output was checked against minimp3's conformance
 vectors (minimp3/vectors): identical to minimp3's own decoder for all
 of them, apart from one stream that switches between mono and stereo
 (mp3play outputs those mono frames as stereo). oggplay was checked
-against ffmpeg's Vorbis decoder: same length, within rounding (PSNR
-above 120 dB), mono to 5.1, and chained files.
+against ffmpeg's Vorbis decoder, with both libraries: same length and
+within rounding (PSNR above 120 dB with minivorbis, above 96 dB with
+stb_vorbis), mono to 5.1, tones, noise and sweeps, and chained files.
 
 ## Layout
 
@@ -80,13 +91,15 @@ above 120 dB), mono to 5.1, and chained files.
                   minivorbis.h from edubart/minivorbis (commit 4e40a16:
                   libogg 1.3.4, libvorbis 1.3.7), BSD: LICENSE.minivorbis
                   minivorbis.c compiles its implementation
+                  stb_vorbis.c from nothings/stb (commit 6b5799b),
+                  MIT or public domain (license at the end of the file)
     tests/        test scripts
 
-To update audio/, minimp3 or minivorbis, copy the files from those
+To update audio/, minimp3, minivorbis or stb_vorbis, copy the files from those
 repositories and change the commit noted above.
 
 ## License
 The players, tinyplay.sh and audio/ are under the zlib-style license
 in the source file headers. minimp3 is public domain (CC0);
 minivorbis, libogg and libvorbis are under the BSD-style license in
-third_party/LICENSE.minivorbis.
+third_party/LICENSE.minivorbis; stb_vorbis is MIT or public domain.
