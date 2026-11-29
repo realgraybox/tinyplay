@@ -73,6 +73,7 @@ struct out {
     int quiet;
     enum audio_backend backend;
     int rate;               /* rate the audio device is open at; 0: closed */
+    int pipe_rate;          /* -p: input rate the resampler is set up for */
     uint64_t phase;         /* -p resampler position */
 };
 
@@ -107,13 +108,13 @@ static size_t resample_to_pipe(const int16_t *in, size_t frames, int in_rate,
     uint64_t ph = *phase;
 
     for (i = 0; i < frames; i++) {
-        while (ph >= (uint64_t)in_rate) {
+        ph += PIPE_RATE;            /* each input frame: 44100/in_rate */
+        while (ph >= (uint64_t)in_rate) {   /* output frames, on average */
             out[2 * n] = in[2 * i];
             out[2 * n + 1] = in[2 * i + 1];
             n++;
             ph -= (uint64_t)in_rate;
         }
-        ph += PIPE_RATE;
     }
     *phase = ph;
     return n;
@@ -138,6 +139,10 @@ static int emit(struct out *o, const int16_t *pcm, int samples,
     }
 
     if (o->to_stdout) {
+        if (rate != o->pipe_rate) {     /* new rate: start afresh */
+            o->pipe_rate = rate;
+            o->phase = 0;
+        }
         if (rate == PIPE_RATE)
             return write_all(STDOUT_FILENO, st, (size_t)samples * 4);
         return write_all(STDOUT_FILENO, piped,

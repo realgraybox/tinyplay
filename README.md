@@ -1,23 +1,24 @@
 # tinyplay
 Small static command-line sound players for Linux, built on
 [audio](https://github.com/realgraybox/audio). They are fallbacks for
-machines that have none of the usual players (SoX, mpg123, aplay ...),
-for example as the players behind fkiss's kissplay.sh.
+machines that have none of the usual players (SoX, mpg123, ogg123,
+aplay ...).
 
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
+    oggplay     Ogg Vorbis, via minivorbis (libogg + libvorbis)
     wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
-    kissplay.sh picks the first player found for a file
+    tinyplay.sh plays any of these with the best player found
 
 Each player is one C file. Output goes to the desktop sound server
 (PulseAudio or PipeWire) when one runs, so it plays alongside other
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
-(wavplay is about 40 KB with uClibc; mp3play adds the MP3 decoder).
+(with uClibc: wavplay about 40 KB, mp3play about 66 KB).
 
 ## Build
 
     make
-    make install PREFIX=/usr/local      # players and kissplay.sh
+    make install PREFIX=/usr/local      # players and tinyplay.sh
 
 Options:
 
@@ -32,19 +33,31 @@ first, then OSS, then TinyALSA.
 
     mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3
     mp3play -p [-q] [-r N] file.mp3 > out.raw
+    oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
+    oggplay -p [-q] [-r N] file.ogg > out.raw
     wavplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.wav|-
+    tinyplay.sh [-r N] file
 
     -q      no messages from the player
     -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
-            (mp3play also takes --loop N)
+            (mp3play and oggplay also take --loop N)
     -b B    use only this audio backend
-    -p      mp3play: raw PCM to stdout (S16_LE, 44100 Hz, stereo)
+    -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
 Ctrl-C stops at once; a second Ctrl-C kills the player.
 
 mp3play uses minimp3_ex, which skips ID3v1/ID3v2/APE tags and, where
 the file has a LAME/Xing header, trims the encoder's silence at both
 ends, so repeats are gapless.
+
+oggplay plays mono and stereo as they are and mixes 3 to 8 channels
+(5.1, 7.1 ...) down to stereo. Chained files (several streams in one
+file, also at different rates) play through. Vorbis is sample exact,
+so repeats are gapless. A file read from a pipe (-) plays once.
+
+tinyplay.sh tries the usual players first and the tinyplay ones last;
+see the list at its top. Use it as the sound player of programs that
+run a command per file, e.g. fkiss -midiplayer "tinyplay.sh -r %r".
 
 ## Tests
 
@@ -54,20 +67,26 @@ ends, so repeats are gapless.
 mp3play's decoded output was checked against minimp3's conformance
 vectors (minimp3/vectors): identical to minimp3's own decoder for all
 of them, apart from one stream that switches between mono and stereo
-(mp3play outputs those mono frames as stereo).
+(mp3play outputs those mono frames as stereo). oggplay was checked
+against ffmpeg's Vorbis decoder: same length, within rounding (PSNR
+above 120 dB), mono to 5.1, and chained files.
 
 ## Layout
 
-    mp3play.c wavplay.c kissplay.sh Makefile
+    mp3play.c oggplay.c wavplay.c tinyplay.sh Makefile
     audio/        copy of realgraybox/audio (commit 7de2e25)
     third_party/  minimp3.h, minimp3_ex.h from lieff/minimp3
                   (commit 48e3a08), CC0: see LICENSE.minimp3
+                  minivorbis.h from edubart/minivorbis (commit 4e40a16:
+                  libogg 1.3.4, libvorbis 1.3.7), BSD: LICENSE.minivorbis
+                  minivorbis.c compiles its implementation
     tests/        test scripts
 
-To update audio/ or minimp3, copy the files from those repositories
-and change the commit noted above.
+To update audio/, minimp3 or minivorbis, copy the files from those
+repositories and change the commit noted above.
 
 ## License
-The players and audio/ are under the zlib-style license in their
-source file headers. minimp3 is public domain (CC0). kissplay.sh
-comes from fkiss.
+The players, tinyplay.sh and audio/ are under the zlib-style license
+in the source file headers. minimp3 is public domain (CC0);
+minivorbis, libogg and libvorbis are under the BSD-style license in
+third_party/LICENSE.minivorbis.

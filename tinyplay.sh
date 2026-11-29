@@ -1,27 +1,26 @@
 #!/bin/sh
-# kissplay.sh - play a sound file with what this machine has (for fkiss)
+# tinyplay.sh - play a sound file with what this machine has
 #
-# Usage: kissplay.sh [-r N] FILE
+# Usage: tinyplay.sh [-r N] FILE
 #   -r N  play it N times (default 1); -1: over and over until killed
 #
-# fkiss uses it as its sound player when it finds it on the PATH
-# ("make install" puts it next to fkiss), as "kissplay.sh -r %r": fkiss
-# puts the repeat count of music(file,repeat) in place of %r. It can be
-# the MIDI player too: fkiss -midiplayer "kissplay.sh -r %r".
+# Use it as the sound player of a program that runs a command per file.
+# fkiss, for example: fkiss -midiplayer "tinyplay.sh -r %r" (fkiss puts
+# the repeat count in place of %r).
 #
 # The player for each format is the first one found:
-#   .ogg                   play (SoX with Vorbis), ogg123, paplay
+#   .ogg                   play (SoX with Vorbis), ogg123, paplay, oggplay
 #   .mp3                   mpg123, play (SoX with mp3), mp3play
 #   .flac                  play (SoX with FLAC), paplay
 #   .mid .midi .kar .rmi   timidity, adlmidiplay
 #   .wav                   play (SoX), aplay, paplay, wavplay
 #   others (.au ...)       play (SoX), aplay, paplay
-# mp3play and wavplay are the small static players from tinyplay
+# mp3play, oggplay and wavplay are the small static players from tinyplay
 # (https://github.com/realgraybox/tinyplay), for machines that have
 # none of the others.
 #
 # Repeats are gapless where the player can loop by itself (SoX's repeat
-# effect, mpg123 --loop, ogg123 --repeat, -r of mp3play and wavplay);
+# effect, mpg123 --loop, ogg123 --repeat, -r of the tinyplay players);
 # otherwise the player is started again, with a short gap.
 #
 # Change the lists below to suit; it is a plain script.
@@ -36,7 +35,7 @@ while [ $# -gt 1 ]; do
 done
 f=$1
 if [ -z "$f" ] || [ $# -ne 1 ]; then
-  echo "usage: kissplay.sh [-r N] FILE" >&2
+  echo "usage: tinyplay.sh [-r N] FILE" >&2
   exit 2
 fi
 case $n in
@@ -44,7 +43,7 @@ case $n in
   ''|*[!0-9]*) n=1 ;;
 esac
 [ "$n" = 0 ] && exit 0
-[ -r "$f" ] || { echo "kissplay.sh: can't read $f" >&2; exit 1; }
+[ -r "$f" ] || { echo "tinyplay.sh: can't read $f" >&2; exit 1; }
 
 have() { command -v "$1" > /dev/null 2>&1; }
 
@@ -86,7 +85,8 @@ case $(printf '%s' "$f" | tr 'A-Z' 'a-z') in
       while [ $i -lt "$n" ]; do set -- "$@" "$f"; i=$((i + 1)); done
       exec ogg123 -q "$@"
     fi
-    if have paplay; then again paplay; fi ;;
+    if have paplay; then again paplay; fi
+    if have oggplay; then tiny oggplay; fi ;;
   *.mp3)
     if have mpg123; then exec mpg123 -q --loop "$n" "$f"; fi
     if have play && sox_reads mp3; then sox_play; fi
@@ -107,5 +107,5 @@ case $(printf '%s' "$f" | tr 'A-Z' 'a-z') in
     if have aplay; then again aplay -q; fi
     if have paplay; then again paplay; fi ;;
 esac
-echo "kissplay.sh: no player for $f found (see the lists in kissplay.sh)" >&2
+echo "tinyplay.sh: no player for $f found (see the lists in tinyplay.sh)" >&2
 exit 1
