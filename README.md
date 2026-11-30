@@ -15,7 +15,7 @@ Each player is one C file. Output goes to the desktop sound server
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
 (32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
-flacplay 113 KB with frame checksums, less without).
+flacplay 100 KB, or 113 KB built with frame checksums).
 
 flacplay is the largest: dr_flac works in 64-bit integers, which take
 several instructions each on 32-bit CPUs.
@@ -93,9 +93,14 @@ against ffmpeg's Vorbis decoder: same length and within rounding (PSNR
 above 96 dB), mono to 5.1, tones, noise and sweeps. FLAC is lossless,
 so flacplay was checked against the audio the files were made from:
 identical, sample for sample, at 16 and 24 bit (top 16 bits), mono to
-5.1, with ID3 tags and cover art, and from a pipe. 900 damaged FLAC
-files decoded under AddressSanitizer and UBSan, with and without
-checksums: no memory errors, crashes or hangs.
+5.1, with ID3 tags and cover art, and from a pipe.
+
+Damaged files: all three players decoded thousands of damaged copies
+of their test files (bytes changed; files cut short; bytes dropped or
+inserted), each with the normal build and with AddressSanitizer and
+UBSan: no crashes, hangs or memory errors (mp3play and oggplay 5200
+files each, flacplay 2800). For flacplay this found signed overflow
+in dr_flac on damaged data, hence -fwrapv in its build rule.
 
 ## Layout
 
