@@ -4,6 +4,7 @@ Small static command-line sound players for Linux, built on
 machines that have none of the usual players (SoX, mpg123, ogg123,
 aplay ...).
 
+    flacplay    FLAC (any bit depth and rate), via dr_flac
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
     oggplay     Ogg Vorbis, via stb_vorbis
     wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
@@ -14,7 +15,7 @@ Each player is one C file. Output goes to the desktop sound server
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
 (with uClibc: wavplay about 40 KB, mp3play about 66 KB, oggplay
-about 78 KB).
+about 78 KB, flacplay about 75 KB).
 
 ## Build
 
@@ -32,6 +33,8 @@ first, then OSS, then TinyALSA.
 
 ## Use
 
+    flacplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.flac|-
+    flacplay -p [-q] [-r N] file.flac > out.raw
     mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3
     mp3play -p [-q] [-r N] file.mp3 > out.raw
     oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
@@ -41,7 +44,7 @@ first, then OSS, then TinyALSA.
 
     -q      no messages from the player
     -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
-            (mp3play and oggplay also take --loop N)
+            (flacplay, mp3play and oggplay also take --loop N)
     -b B    use only this audio backend
     -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
@@ -60,6 +63,13 @@ streams in one file, as saved from internet radio) and no files from
 encoders before 2004 (floor 0). tinyplay.sh tries SoX and ogg123
 first, which play those.
 
+flacplay plays any bit depth as 16 bit and any rate as it is: where
+the device can't run at it, the backend resamples (e.g. 96 kHz files
+on a 48 kHz card). Mono and stereo play as they are, 3 to 8 channels
+are mixed down to stereo. The file is read as it plays, so large
+files need little memory; from a pipe (-) it plays once. ID3 tags and
+embedded cover art are skipped.
+
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
 run a command per file, e.g. fkiss -midiplayer "tinyplay.sh -r %r".
@@ -73,24 +83,29 @@ mp3play's decoded output was checked against minimp3's conformance
 vectors (minimp3/vectors): identical to minimp3's own decoder for all
 of them, apart from one stream that switches between mono and stereo
 (mp3play outputs those mono frames as stereo). oggplay was checked
-against ffmpeg's Vorbis decoder, with both libraries: same length and
-within rounding (PSNR above 96 dB), mono to 5.1, tones, noise and
-sweeps.
+against ffmpeg's Vorbis decoder: same length and within rounding (PSNR
+above 96 dB), mono to 5.1, tones, noise and sweeps. FLAC is lossless,
+so flacplay was checked against the audio the files were made from:
+identical, sample for sample, at 16 and 24 bit (top 16 bits), mono to
+5.1, with ID3 tags and cover art, and from a pipe.
 
 ## Layout
 
-    mp3play.c oggplay.c wavplay.c tinyplay.sh Makefile
-    audio/        copy of realgraybox/audio (commit 7de2e25)
-    third_party/  minimp3.h, minimp3_ex.h from lieff/minimp3
+    flacplay.c mp3play.c oggplay.c wavplay.c tinyplay.sh Makefile
+    audio/        copy of realgraybox/audio (commit 7a8d412)
+    third_party/  dr_flac.h from mackron/dr_libs (commit dfbebc3),
+                  public domain or MIT-0 (license at the end of the file)
+                  minimp3.h, minimp3_ex.h from lieff/minimp3
                   (commit 48e3a08), CC0: see LICENSE.minimp3
                   stb_vorbis.c from nothings/stb (commit 6b5799b),
                   MIT or public domain (license at the end of the file)
     tests/        test scripts
 
-To update audio/, minimp3 or stb_vorbis, copy the files from those
+To update audio/, dr_flac, minimp3 or stb_vorbis, copy the files from those
 repositories and change the commit noted above.
 
 ## License
 The players, tinyplay.sh and audio/ are under the zlib-style license
 in the source file headers. minimp3 is public domain (CC0);
-stb_vorbis is MIT or public domain, as you choose.
+stb_vorbis is MIT or public domain, and dr_flac public domain or
+MIT-0, as you choose.

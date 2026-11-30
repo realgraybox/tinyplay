@@ -20,9 +20,12 @@ ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) -I.
 AUDIO_SRC = audio/audio.c audio/pcm.c
 AUDIO_DEP = $(AUDIO_SRC) audio/audio.h audio/pcm.h audio/asound.h audio/asoundlib.h
 
-PLAYERS = mp3play oggplay wavplay
+PLAYERS = flacplay mp3play oggplay wavplay
 
 all: $(PLAYERS)
+
+flacplay: flacplay.c third_party/dr_flac.h $(AUDIO_DEP)
+	$(CC) $(ALL_CFLAGS) flacplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
 
 mp3play: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h $(AUDIO_DEP)
 	$(CC) $(ALL_CFLAGS) mp3play.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
