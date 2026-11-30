@@ -187,6 +187,71 @@ void audio_drop(void) {
     audio_close_mode(0);
 }
 
+//Resampler for the device backends (OSS, TinyALSA)
+#if defined(AUDIO_HAVE_OSS) || defined(AUDIO_HAVE_TINYALSA)
+/*
+ * A device may refuse the caller's rate: OSS then offers another one,
+ * TinyALSA's hardware may run at 48000 Hz only. The audio is then
+ * resampled linearly to the device rate. Only one backend is open at
+ * a time, so one state is enough.
+ */
+#define RS_OUT_SAMPLES 8192         /* int16 values per device write */
+#define RS_MAX_CHANNELS 8
+
+static int rs_in_rate;              /* rate the caller writes at */
+static int rs_out_rate;             /* rate the device runs at */
+static uint32_t rs_step;            /* in/out rate, 16.16 fixed point */
+static uint32_t rs_pos;             /* position, 16.16, from rs_prev */
+static int16_t rs_prev[RS_MAX_CHANNELS];
+static int16_t rs_out[RS_OUT_SAMPLES];
+
+static void rs_init(int in_rate, int out_rate) {
+    rs_in_rate = in_rate;
+    rs_out_rate = out_rate;
+    rs_step = (uint32_t)(((uint64_t)in_rate << 16) / (uint64_t)out_rate);
+    rs_pos = 0;
+    memset(rs_prev, 0, sizeof(rs_prev));
+}
+
+/* Write frames through the resampler; sink() gets device-rate samples. */
+static int rs_write(const int16_t *pcm, int frames, int ch,
+                    int (*sink)(const int16_t *pcm, size_t samples)) {
+    const uint32_t n = (uint32_t)frames;
+    size_t used = 0;
+
+    if (frames <= 0)
+        return 0;
+    if (rs_out_rate == rs_in_rate)
+        return sink(pcm, (size_t)frames * (size_t)ch);
+
+    /*
+     * Linear interpolation. Frame 0 is the last frame of the previous
+     * call (rs_prev), frames 1..n are this call's input.
+     */
+    while ((rs_pos >> 16) < n) {
+        uint32_t idx = rs_pos >> 16;
+        int32_t f = (int32_t)(rs_pos & 0xFFFFu);
+        const int16_t *a = idx == 0 ? rs_prev : pcm + (size_t)(idx - 1) * ch;
+        const int16_t *b = pcm + (size_t)idx * ch;
+        int c;
+
+        for (c = 0; c < ch; c++)
+            rs_out[used++] = (int16_t)(a[c] + (((int32_t)b[c] - a[c]) * f >> 16));
+
+        if (used + (size_t)ch > RS_OUT_SAMPLES) {
+            if (sink(rs_out, used) < 0)
+                return -1;
+            used = 0;
+        }
+        rs_pos += rs_step;
+    }
+    rs_pos -= n << 16;
+    memcpy(rs_prev, pcm + (size_t)(n - 1) * ch, (size_t)ch * sizeof(*pcm));
+
+    return used ? sink(rs_out, used) : 0;
+}
+#endif
+
 //OSS backend
 #ifdef AUDIO_HAVE_OSS
 static int write_all(int fd, const void *data, size_t bytes) {
@@ -245,22 +310,26 @@ static int audio_init_oss(int rate, int channels) {
     if (ioctl(fd, SNDCTL_DSP_SPEED, &actual_rate) < 0)
         goto fail;
 
-    /*
-     * Decide whether rate clamping is acceptable. If the synthesizer
-     * cannot tolerate a different rate, reject it instead.
-     */
-    if (actual_rate != rate) {
+    /* the device chose another rate: resample to it, or give up */
+    if (actual_rate <= 0 ||
+        (actual_rate != rate && channels > RS_MAX_CHANNELS)) {
         fprintf(stderr, "OSS: requested %d Hz, got %d Hz\n",
                 rate, actual_rate);
+        goto fail;
     }
+    rs_init(rate, actual_rate);
 
     oss_fd = fd;
-    audio_rate = actual_rate;
+    audio_rate = rate;
     audio_channels = actual_channels;
     current_backend = AUDIO_BACKEND_OSS;
 
-    fprintf(stderr, "Audio: OSS %d Hz, %d channel(s), S16_LE\n",
-            audio_rate, audio_channels);
+    if (actual_rate != rate)
+        fprintf(stderr, "Audio: OSS %d Hz (resampled to %d Hz), "
+                "%d channel(s), S16_LE\n", rate, actual_rate, audio_channels);
+    else
+        fprintf(stderr, "Audio: OSS %d Hz, %d channel(s), S16_LE\n",
+                audio_rate, audio_channels);
 
     return 0;
 
@@ -270,15 +339,14 @@ fail:
     return -1;
 }
 
-static int audio_write_oss(const int16_t *pcm, int frames) {
-    size_t bytes;
+static int oss_write_raw(const int16_t *pcm, size_t samples) {
+    return write_all(oss_fd, pcm, samples * sizeof(*pcm));
+}
 
+static int audio_write_oss(const int16_t *pcm, int frames) {
     if (oss_fd < 0)
         return -1;
-
-    bytes = (size_t)frames * (size_t)audio_channels * sizeof(*pcm);
-
-    return write_all(oss_fd, pcm, bytes);
+    return rs_write(pcm, frames, audio_channels, oss_write_raw);
 }
 
 static void audio_close_oss(int drain) {
@@ -294,17 +362,8 @@ static void audio_close_oss(int drain) {
 /*
  * TinyALSA opens the hardware directly (no ALSA plug layer), so only
  * rates the chip supports natively work. If the requested rate is
- * refused, open at a common rate and resample linearly here.
+ * refused, open at a common rate and resample (rs_write) to it.
  */
-#define TINY_OUT_SAMPLES 8192       /* int16 values per pcm_write() */
-#define TINY_MAX_CHANNELS 8         /* when resampling */
-
-static int tiny_in_rate;            /* rate the caller writes at */
-static int tiny_out_rate;           /* rate the device runs at */
-static uint32_t tiny_step;          /* in/out rate, 16.16 fixed point */
-static uint32_t tiny_pos;           /* position, 16.16, from tiny_prev */
-static int16_t tiny_prev[TINY_MAX_CHANNELS];
-static int16_t tiny_out[TINY_OUT_SAMPLES];
 
 static char tiny_err[128];         /* first open error, shown if all fail */
 
@@ -338,7 +397,7 @@ static int audio_init_tinyalsa(int rate, int channels) {
 
     tiny_err[0] = '\0';
     tiny_pcm = tiny_open(rate, channels);
-    for (i = 0; !tiny_pcm && channels <= TINY_MAX_CHANNELS &&
+    for (i = 0; !tiny_pcm && channels <= RS_MAX_CHANNELS &&
                 i < sizeof(fallback) / sizeof(fallback[0]); i++) {
         if (fallback[i] == rate)
             continue;
@@ -351,11 +410,7 @@ static int audio_init_tinyalsa(int rate, int channels) {
         return -1;
     }
 
-    tiny_in_rate = rate;
-    tiny_out_rate = out_rate;
-    tiny_step = (uint32_t)(((uint64_t)rate << 16) / (uint64_t)out_rate);
-    tiny_pos = 0;
-    memset(tiny_prev, 0, sizeof(tiny_prev));
+    rs_init(rate, out_rate);
 
     audio_rate = rate;
     audio_channels = channels;
@@ -381,41 +436,9 @@ static int tiny_write_raw(const int16_t *pcm, size_t samples) {
 }
 
 static int audio_write_tinyalsa(const int16_t *pcm, int frames) {
-    const int ch = audio_channels;
-    const uint32_t n = (uint32_t)frames;
-    size_t used = 0;
-
     if (!tiny_pcm)
         return -1;
-
-    if (tiny_out_rate == tiny_in_rate)
-        return tiny_write_raw(pcm, (size_t)frames * (size_t)ch);
-
-    /*
-     * Linear interpolation. Frame 0 is the last frame of the previous
-     * call (tiny_prev), frames 1..n are this call's input.
-     */
-    while ((tiny_pos >> 16) < n) {
-        uint32_t idx = tiny_pos >> 16;
-        int32_t f = (int32_t)(tiny_pos & 0xFFFFu);
-        const int16_t *a = idx == 0 ? tiny_prev : pcm + (size_t)(idx - 1) * ch;
-        const int16_t *b = pcm + (size_t)idx * ch;
-        int c;
-
-        for (c = 0; c < ch; c++)
-            tiny_out[used++] = (int16_t)(a[c] + (((int32_t)b[c] - a[c]) * f >> 16));
-
-        if (used + (size_t)ch > TINY_OUT_SAMPLES) {
-            if (tiny_write_raw(tiny_out, used) < 0)
-                return -1;
-            used = 0;
-        }
-        tiny_pos += tiny_step;
-    }
-    tiny_pos -= n << 16;
-    memcpy(tiny_prev, pcm + (size_t)(n - 1) * ch, (size_t)ch * sizeof(*pcm));
-
-    return used ? tiny_write_raw(tiny_out, used) : 0;
+    return rs_write(pcm, frames, audio_channels, tiny_write_raw);
 }
 
 static void audio_close_tinyalsa(int drain) {
