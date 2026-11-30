@@ -14,8 +14,11 @@ Each player is one C file. Output goes to the desktop sound server
 (PulseAudio or PipeWire) when one runs, so it plays alongside other
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
-(with uClibc: wavplay about 40 KB, mp3play about 66 KB, oggplay
-about 78 KB, flacplay about 75 KB).
+(32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
+flacplay 113 KB with frame checksums, less without).
+
+flacplay is the largest: dr_flac works in 64-bit integers, which take
+several instructions each on 32-bit CPUs.
 
 ## Build
 
@@ -26,6 +29,7 @@ Options:
 
     make CC=i386-linux-uclibc-gcc ARCH=-march=i386
     make BACKENDS=-DAUDIO_HAVE_OSS      # one backend only, smallest
+    make FLAC_CRC=1                     # flacplay checks frame checksums
 
 BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
@@ -68,7 +72,9 @@ the device can't run at it, the backend resamples (e.g. 96 kHz files
 on a 48 kHz card). Mono and stereo play as they are, 3 to 8 channels
 are mixed down to stereo. The file is read as it plays, so large
 files need little memory; from a pipe (-) it plays once. ID3 tags and
-embedded cover art are skipped.
+embedded cover art are skipped. Frame checksums are not checked by
+default (smaller); a damaged frame then plays as noise instead of
+being skipped. make FLAC_CRC=1 builds it with the check.
 
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
@@ -87,7 +93,9 @@ against ffmpeg's Vorbis decoder: same length and within rounding (PSNR
 above 96 dB), mono to 5.1, tones, noise and sweeps. FLAC is lossless,
 so flacplay was checked against the audio the files were made from:
 identical, sample for sample, at 16 and 24 bit (top 16 bits), mono to
-5.1, with ID3 tags and cover art, and from a pipe.
+5.1, with ID3 tags and cover art, and from a pipe. 900 damaged FLAC
+files decoded under AddressSanitizer and UBSan, with and without
+checksums: no memory errors, crashes or hangs.
 
 ## Layout
 

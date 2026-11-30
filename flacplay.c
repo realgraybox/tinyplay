@@ -51,11 +51,20 @@
 /*
  * Our own stdio callbacks (pipes too), no FLAC-in-Ogg, no SIMD paths:
  * smaller, and the same code on every CPU.
+ *
+ * No frame checksums either, unless built with -DFLACPLAY_CRC (make
+ * FLAC_CRC=1): smaller. A damaged frame then plays as noise instead of
+ * being skipped. Build with -fwrapv (the Makefile does): on damaged
+ * data dr_flac's sample prediction can overflow, and -fwrapv makes
+ * that wrap around instead of being undefined behaviour.
  */
 #define DR_FLAC_IMPLEMENTATION
 #define DR_FLAC_NO_STDIO
 #define DR_FLAC_NO_OGG
 #define DR_FLAC_NO_SIMD
+#ifndef FLACPLAY_CRC
+#define DR_FLAC_NO_CRC
+#endif
 #include "third_party/dr_flac.h"
 #include "audio/audio.h"
 

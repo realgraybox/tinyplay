@@ -4,6 +4,7 @@
 #   make BACKENDS=-DAUDIO_HAVE_OSS   only OSS (smallest)
 #   make CC=i386-linux-uclibc-gcc ARCH=-march=i386
 #   make install PREFIX=/usr/local
+#   make FLAC_CRC=1       flacplay checks FLAC frame checksums
 
 CC       ?= cc
 ARCH     ?=
@@ -12,6 +13,7 @@ CFLAGS   ?= -Os -Wall -ffunction-sections -fdata-sections
 LDFLAGS  ?= -static -s -Wl,--gc-sections
 LDLIBS   ?= -lm
 PREFIX   ?= /usr/local
+FLAC_CRC ?=
 BINDIR   ?= $(PREFIX)/bin
 
 # gnu99: pcm.c (TinyALSA) needs struct timespec from the GNU headers
@@ -24,8 +26,12 @@ PLAYERS = flacplay mp3play oggplay wavplay
 
 all: $(PLAYERS)
 
+# -fwrapv: on damaged data, dr_flac's sample prediction can overflow;
+# this makes that wrap (noise) instead of undefined behaviour
+FLAC_DEF = -fwrapv $(if $(FLAC_CRC),-DFLACPLAY_CRC)
+
 flacplay: flacplay.c third_party/dr_flac.h $(AUDIO_DEP)
-	$(CC) $(ALL_CFLAGS) flacplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
+	$(CC) $(ALL_CFLAGS) $(FLAC_DEF) flacplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
 
 mp3play: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h $(AUDIO_DEP)
 	$(CC) $(ALL_CFLAGS) mp3play.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
