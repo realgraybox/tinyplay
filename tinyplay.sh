@@ -12,10 +12,11 @@
 #   .ogg                   play (SoX with Vorbis), ogg123, paplay, oggplay
 #   .mp3                   mpg123, play (SoX with mp3), mp3play
 #   .flac                  play (SoX with FLAC), paplay, flacplay
-#   .mid .midi .kar .rmi   timidity, adlmidiplay
+#   .mid .midi .kar .rmi   timidity, adlmidiplay, midiplay
 #   .wav                   play (SoX), aplay, paplay, wavplay
 #   others (.au ...)       play (SoX), aplay, paplay
-# flacplay, mp3play, oggplay and wavplay are the small static players from tinyplay
+# flacplay, midiplay, mp3play, oggplay and wavplay are the small static
+# players from tinyplay
 # (https://github.com/realgraybox/tinyplay), for machines that have
 # none of the others. oggplay can't play chained Ogg files (several
 # streams in one) or pre-2004 ones; SoX and ogg123 can.
@@ -98,7 +99,8 @@ case $(printf '%s' "$f" | tr 'A-Z' 'a-z') in
     if have flacplay; then tiny flacplay; fi ;;
   *.mid|*.midi|*.kar|*.rmi)
     if have timidity; then again timidity -idq; fi
-    if have adlmidiplay; then again adlmidiplay; fi ;;
+    if have adlmidiplay; then again adlmidiplay; fi
+    if have midiplay; then tiny midiplay; fi ;;
   *.wav)
     if have play; then sox_play; fi
     if have aplay; then again aplay -q; fi
