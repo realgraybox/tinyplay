@@ -5,6 +5,8 @@ machines that have none of the usual players (SoX, mpg123, ogg123,
 aplay ...).
 
     flacplay    FLAC (any bit depth and rate), via dr_flac
+    midiplay    MIDI (.mid, .rmi), via mmidi: General MIDI sounds
+                built in, no soundfont needed
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
     oggplay     Ogg Vorbis, via stb_vorbis
     wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
@@ -30,6 +32,8 @@ Options:
     make CC=i386-linux-uclibc-gcc ARCH=-march=i386
     make BACKENDS=-DAUDIO_HAVE_OSS      # one backend only, smallest
     make FLAC_CRC=1                     # flacplay checks frame checksums
+    make MIDI_FIT=-DMM_FIT_NONE         # midiplay: hand-made instruments
+                                        # only (smaller)
 
 BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
@@ -39,6 +43,8 @@ first, then OSS, then TinyALSA.
 
     flacplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.flac|-
     flacplay -p [-q] [-r N] file.flac > out.raw
+    midiplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.mid|-
+    midiplay -p [-q] [-r N] file.mid > out.raw
     mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3
     mp3play -p [-q] [-r N] file.mp3 > out.raw
     oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
@@ -48,7 +54,7 @@ first, then OSS, then TinyALSA.
 
     -q      no messages from the player
     -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
-            (flacplay, mp3play and oggplay also take --loop N)
+            (all but wavplay also take --loop N)
     -b B    use only this audio backend
     -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
@@ -76,6 +82,15 @@ embedded cover art are skipped. Frame checksums are not checked by
 default (smaller); a damaged frame then plays as noise instead of
 being skipped. make FLAC_CRC=1 builds it with the check.
 
+midiplay plays Standard MIDI Files (format 0 and 1) and RIFF RMID with
+mmidi's built-in General MIDI sound set: all 128 programs and a drum
+kit, synthesized at start-up, so no soundfont or sample file is needed.
+The default build takes mmidi's default bank (instruments fitted to
+TimGM6mb); MIDI_FIT chooses families as mmidi's FIT does (see mmidi's
+README). Output is identical to mmidi's own mmplay. A repeat starts
+when the last notes and the reverb of the previous pass have faded,
+so MIDI repeats have a short pause (TiMidity's have one too).
+
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
 run a command per file, e.g. fkiss -midiplayer "tinyplay.sh -r %r".
@@ -101,12 +116,20 @@ inserted), each with the normal build and with AddressSanitizer and
 UBSan: no crashes, hangs or memory errors (mp3play and oggplay 5200
 files each, flacplay 2800). For flacplay this found signed overflow
 in dr_flac on damaged data, hence -fwrapv in its build rule.
+midiplay (835 damaged MIDI files): no crashes or memory errors, but a
+damaged time value can leave a gap of hours of silence before the next
+event, so such a file plays on (silently) until stopped. That is for
+mmidi's loader to limit; it already limits the gap before the end of
+a track.
 
 ## Layout
 
-    flacplay.c mp3play.c oggplay.c wavplay.c tinyplay.sh Makefile
+    flacplay.c midiplay.c mp3play.c oggplay.c wavplay.c tinyplay.sh
+    Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
-    third_party/  dr_flac.h from mackron/dr_libs (commit dfbebc3),
+    third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
+                  realgraybox/mmidi v1 (commit 0514515), zlib
+                  dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3
                   (commit 48e3a08), CC0: see LICENSE.minimp3
@@ -114,11 +137,11 @@ in dr_flac on damaged data, hence -fwrapv in its build rule.
                   MIT or public domain (license at the end of the file)
     tests/        test scripts
 
-To update audio/, dr_flac, minimp3 or stb_vorbis, copy the files from those
+To update audio/, mmidi, dr_flac, minimp3 or stb_vorbis, copy the files from those
 repositories and change the commit noted above.
 
 ## License
-The players, tinyplay.sh and audio/ are under the zlib-style license
-in the source file headers. minimp3 is public domain (CC0);
+The players, tinyplay.sh, audio/ and mmidi are under the zlib-style
+license in the source file headers. minimp3 is public domain (CC0);
 stb_vorbis is MIT or public domain, and dr_flac public domain or
 MIT-0, as you choose.
