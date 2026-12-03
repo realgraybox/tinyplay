@@ -118,7 +118,7 @@ enum {
 #define MM_FIT_REED MM_FIT_DEFAULT   /* Soprano, alto, tenor and baritone sax, oboe, English horn, bassoon, clarinet */
 #endif
 #ifndef MM_FIT_PIPE
-#define MM_FIT_PIPE MM_FIT_DEFAULT   /* Piccolo, flute, recorder, pan flute, bottle, shakuhachi, whistle, ocarina */
+#define MM_FIT_PIPE MM_FIT_DEFAULT   /* Piccolo, flute, recorder, pan flute, bottle, shakuhachi, ocarina (the whistle stays hand-made) */
 #endif
 #ifndef MM_FIT_ORGAN
 #define MM_FIT_ORGAN MM_FIT_DEFAULT   /* drawbar, percussive, rock, church and reed organ, accordion, harmonica, bandoneon */
@@ -133,7 +133,7 @@ enum {
 #define MM_FIT_PADS MM_FIT_DEFAULT   /* new age (fantasia), warm, polysynth, choir (space voice), bowed, metallic, halo and sweep pad */
 #endif
 #ifndef MM_FIT_PERC
-#define MM_FIT_PERC MM_FIT_DEFAULT   /* tinkle bell, agogo, steel drums and melodic tom (woodblock, taiko, synth drum and reverse cymbal stay hand-made) */
+#define MM_FIT_PERC MM_FIT_DEFAULT   /* tinkle bell, agogo, steel drums, woodblock, taiko, melodic tom, synth drum (the reverse cymbal is in DRUMS) */
 #endif
 #ifndef MM_FIT_SFX
 #define MM_FIT_SFX MM_FIT_DEFAULT   /* fret noise, breath noise, seashore, helicopter, applause, gunshot (the bird and telephone stay hand-made) */

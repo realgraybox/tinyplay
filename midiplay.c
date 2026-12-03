@@ -28,15 +28,20 @@
  *   midiplay -p [-q] [-r N] file.mid > out.raw
  *
  *   -q      quiet: no messages from midiplay
- *   -r N    play N times; N < 1 (e.g. -1): until stopped
+ *   -r N    play N times; N < 1 (e.g. -1): until stopped, gapless
  *           (--loop N is the same)
  *   -b B    use only this audio backend
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
- * Plays Standard MIDI Files, format 0 and 1, and RIFF RMID (.rmi). The
- * file is read into memory first, so -r works from a pipe too. Each
- * repeat starts after the last notes and the reverb have faded (up to
- * a few seconds). Ctrl-C stops at once; a second Ctrl-C kills it.
+ * Plays Standard MIDI Files, format 0, 1 and 2, and RIFF RMID (.rmi).
+ * The file is read into memory first, so -r works from a pipe too.
+ *
+ * Repeats: -r -1 loops gaplessly (mmidi's loop mode: the song starts
+ * again at its end-of-track marker, notes still ringing carry on). With
+ * a count (-r 3), each repeat starts after the last notes and the reverb
+ * have faded, as mmidi's API does not tell when a loop has wrapped.
+ *
+ * Ctrl-C stops at once; a second Ctrl-C kills it.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -52,12 +57,8 @@
 #include "audio/audio.h"
 
 #define RATE 44100              /* mmidi renders at this rate */
-/*
- * Frames per render, as mmplay: mmidi's output depends slightly on the
- * call size (control blocks restart at each call), so this keeps the
- * output identical to mmplay's.
- */
-#define BLOCK 4096
+#define BLOCK 4096              /* frames per render (any size gives the
+                                   same output) */
 
 static volatile sig_atomic_t stop;
 
@@ -204,6 +205,8 @@ int main(int argc, char **argv) {
     }
     if (!quiet)
         fprintf(stderr, "midiplay: %s: General MIDI, built-in sounds\n", path);
+    if (repeat < 1)
+        mm_set_loop(synth, 1);  /* for ever: gapless, mm_render never ends */
 
     /*
      * sigaction without SA_RESTART, so a blocked write returns on Ctrl-C.

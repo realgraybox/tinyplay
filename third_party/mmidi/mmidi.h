@@ -46,13 +46,27 @@ typedef struct mm_synth mm_synth;
 mm_synth *mm_create(int rate);                 /* output sample rate, e.g. 44100 */
 void mm_free(mm_synth *s);
 
-/* load a Standard MIDI File (format 0/1, also RIFF RMID); 0 = ok */
+/* load a Standard MIDI File (format 0/1/2, also RIFF RMID); 0 = ok. Format 2:
+   the tracks play one after another. A silence between two events longer
+   than 64 beats or 32 s (a damaged time value or tempo) is shortened to that */
 int mm_load_file(mm_synth *s, const char *path);
 int mm_load_mem(mm_synth *s, const void *data, size_t size);
 
 /* render interleaved stereo 16-bit frames; returns frames written,
-   fewer than asked (possibly 0) once the song has ended */
+   fewer than asked (possibly 0) once the song has ended. The output does not
+   depend on how many frames each call asks for, and loading the same song
+   again gives the same samples */
 int mm_render(mm_synth *s, short *out, int frames);
+
+/* 1 once the last event of the loaded song has played (the notes may still
+   be ringing out and mm_render still returning their tail); 0 before, and
+   always 0 while looping */
+int mm_ended(const mm_synth *s);
+
+/* 1: at its end the loaded song starts again at once, without the tail, and
+   mm_render never ends (gapless loops); 0 (default): it plays once. The
+   setting stays across song loads */
+void mm_set_loop(mm_synth *s, int on);
 
 /* send a live MIDI channel message (no file needed) */
 void mm_midi(mm_synth *s, int status, int d1, int d2);

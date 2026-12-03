@@ -17,7 +17,8 @@ Each player is one C file. Output goes to the desktop sound server
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
 (32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
-flacplay 100 KB, or 113 KB built with frame checksums).
+flacplay 100 KB, or 113 KB built with frame checksums, midiplay
+118 KB, or 74 KB with MIDI_FIT=-DMM_FIT_NONE).
 
 flacplay is the largest: dr_flac works in 64-bit integers, which take
 several instructions each on 32-bit CPUs.
@@ -82,14 +83,16 @@ embedded cover art are skipped. Frame checksums are not checked by
 default (smaller); a damaged frame then plays as noise instead of
 being skipped. make FLAC_CRC=1 builds it with the check.
 
-midiplay plays Standard MIDI Files (format 0 and 1) and RIFF RMID with
-mmidi's built-in General MIDI sound set: all 128 programs and a drum
-kit, synthesized at start-up, so no soundfont or sample file is needed.
-The default build takes mmidi's default bank (instruments fitted to
-TimGM6mb); MIDI_FIT chooses families as mmidi's FIT does (see mmidi's
-README). Output is identical to mmidi's own mmplay. A repeat starts
-when the last notes and the reverb of the previous pass have faded,
-so MIDI repeats have a short pause (TiMidity's have one too).
+midiplay plays Standard MIDI Files (format 0, 1 and 2) and RIFF RMID
+with mmidi's built-in General MIDI sound set: all 128 programs and a
+drum kit, synthesized at start-up, so no soundfont or sample file is
+needed. The default build takes mmidi's default bank (instruments
+fitted to TimGM6mb); MIDI_FIT chooses families as mmidi's FIT does
+(see mmidi's README). Output is identical to mmidi's own mmplay.
+-r -1 loops gaplessly: the song starts again at its end-of-track
+marker, and notes still ringing carry on into the next pass. With a
+count (-r 3) each repeat starts after the notes and reverb have faded,
+as mmidi does not yet tell when a loop has wrapped.
 
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
@@ -116,11 +119,10 @@ inserted), each with the normal build and with AddressSanitizer and
 UBSan: no crashes, hangs or memory errors (mp3play and oggplay 5200
 files each, flacplay 2800). For flacplay this found signed overflow
 in dr_flac on damaged data, hence -fwrapv in its build rule.
-midiplay (835 damaged MIDI files): no crashes or memory errors, but a
-damaged time value can leave a gap of hours of silence before the next
-event, so such a file plays on (silently) until stopped. That is for
-mmidi's loader to limit; it already limits the gap before the end of
-a track.
+midiplay: 835 damaged MIDI files found no crashes or memory errors,
+but damaged time values that left hours of silence; mmidi now limits
+any silence between events (64 beats or 32 s). A new round of 555
+damaged files with that mmidi: no crashes, hangs or memory errors.
 
 ## Layout
 
@@ -128,7 +130,7 @@ a track.
     Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit 0514515), zlib
+                  realgraybox/mmidi v1 (commit 58463d4), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3
