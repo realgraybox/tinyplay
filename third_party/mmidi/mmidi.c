@@ -48,6 +48,9 @@
 #define NGEN      61
 #define MAXVOICE  64
 #define BLOCK     32          /* control-rate block (samples) */
+#ifndef MM_MAX_GAP
+#define MM_MAX_GAP 64         /* longest silence between two events, in beats */
+#endif
 #define CYCLE     256         /* points per tonal wave cycle */
 #define F60       261.6255653
 #define MASTER    0.35f
@@ -234,7 +237,8 @@ typedef struct {
 } Chan;
 
 typedef struct { uint32_t tick, seq, tempo; uint8_t type, ch, a, b; } Ev;
-enum { EV_NOTE_OFF, EV_NOTE_ON, EV_CONTROL, EV_PROGRAM, EV_PITCH, EV_TEMPO, EV_END };
+enum { EV_NOTE_OFF, EV_NOTE_ON, EV_CONTROL, EV_PROGRAM, EV_PITCH, EV_TEMPO, EV_END,
+       EV_RESET };                    /* format 2: a new track (sequence) starts */
 
 #ifndef MM_NO_REVERB
 /* ---------- reverb: 4 damped combs + 2 allpasses per side (Freeverb) ---------- */
@@ -262,6 +266,19 @@ static int rv_init(Reverb *r, int rate) {
             m += len[ch][k];
         }
     return 0;
+}
+
+static void rv_clear(Reverb *r) {
+    for (int ch = 0; ch < 2; ch++) {
+        for (int k = 0; k < NCOMB; k++) {
+            Comb *c = &r->c[ch][k];
+            memset(c->b, 0, c->n * sizeof *c->b); c->i = 0; c->st = 0;
+        }
+        for (int k = 0; k < NALLP; k++) {
+            Allp *a = &r->a[ch][k];
+            memset(a->b, 0, a->n * sizeof *a->b); a->i = 0;
+        }
+    }
 }
 
 static void rv_run(Reverb *r, const float *in, float *mix, int n) {
@@ -302,7 +319,10 @@ struct mm_synth {
     double tempo, now, next_t, last_tick_t;
     uint32_t last_tick;
     int tail, quiet, ended;
-    int loaded;                       /* a file is loaded: the song can end */                  /* samples after the last event, with and without voices */
+    int loaded;                       /* a file is loaded: the song can end */
+    int loop;                         /* mm_set_loop: the song starts again at its end */
+    short pend[2 * BLOCK];            /* the current block's frames ... */
+    int npend, ppos;                  /* ... and how many of them are handed out */                  /* samples after the last event, with and without voices */
 #ifndef MM_NO_REVERB
     Reverb rv;
     float rv_in[BLOCK];
@@ -572,6 +592,13 @@ void mm_midi(mm_synth *s, int status, int d1, int d2) {
     case 0xb0: control(s, ch, d1, d2); break;
     case 0xc0: s->c[ch].prog = d1; break;
     case 0xe0: s->c[ch].bend = ((d2 << 7 | d1) - 8192) / 8192.0; break;
+    case 0xf0:
+        if (status == 0xfe)       /* format 2: a new sequence starts. The sounding notes are
+                                     released; each channel keeps its program, bank, controllers
+                                     and pitch bend, which later sequences often rely on */
+            for (int i = 0; i < MAXVOICE; i++)
+                if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
+        break;
     }
 }
 
@@ -718,6 +745,10 @@ static void play_event(mm_synth *s, const Ev *e) {
     s->last_tick = e->tick;
     switch (e->type) {
     case EV_TEMPO: if (e->tempo) s->tempo = e->tempo; break;
+    case EV_RESET:                   /* the notes still sounding fade out on their release */
+        mm_midi(s, 0xfe, 0, 0);
+        s->tempo = 500000;
+        break;
     case EV_NOTE_ON: mm_midi(s, 0x90 | e->ch, e->a, e->b); break;
     case EV_NOTE_OFF: mm_midi(s, 0x80 | e->ch, e->a, 0); break;
     case EV_CONTROL: mm_midi(s, 0xb0 | e->ch, e->a, e->b); break;
@@ -726,55 +757,86 @@ static void play_event(mm_synth *s, const Ev *e) {
     }
 }
 
-int mm_render(mm_synth *s, short *out, int frames) {
+/* one control block (BLOCK frames, or fewer up to the next event) into s->pend;
+   0 = the song is over (its tail rung out) */
+static int render_one(mm_synth *s) {
     float mix[2 * BLOCK];
-    int done = 0;
-    while (done < frames) {
+    for (;;) {
         while (s->cur < s->nev && s->next_t <= s->now) {
             play_event(s, &s->ev[s->cur++]);
             set_next(s);
         }
-        int n = frames - done < BLOCK ? frames - done : BLOCK;
-        if (s->cur < s->nev && s->next_t - s->now < n) {
-            n = (int)ceil(s->next_t - s->now);
-            if (n < 1) n = 1;
-        }
-        if (s->loaded && s->cur >= s->nev && !s->ended) {   /* song over: release stuck notes */
-            s->ended = 1;
-            for (int i = 0; i < MAXVOICE; i++)
-                if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
-        }
-        if (s->loaded && s->cur >= s->nev) {   /* let voices ring out (max 3 s) */
-            int any = 0;
-            for (int i = 0; i < MAXVOICE; i++) any |= s->v[i].on;
-            if (any) s->tail += n; else s->quiet += n;
+        /* looping: at the end the song starts again, gaplessly (a song with
+           no length does not loop) */
+        if (!s->loop || !s->loaded || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
+        for (int i = 0; i < MAXVOICE; i++)
+            if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
+        reset_chans(s);
+        s->cur = 0; s->last_tick = 0; s->tempo = 500000;   /* last_tick_t: the end, the new start */
+        set_next(s);
+    }
+    int n = BLOCK;
+    if (s->cur < s->nev && s->next_t - s->now < n) {
+        n = (int)ceil(s->next_t - s->now);
+        if (n < 1) n = 1;
+    }
+    if (s->loaded && s->cur >= s->nev && !s->ended) {   /* song over: release stuck notes */
+        s->ended = 1;
+        for (int i = 0; i < MAXVOICE; i++)
+            if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
+    }
+    if (s->loaded && s->cur >= s->nev) {   /* let voices ring out (max 3 s) */
+        int any = 0;
+        for (int i = 0; i < MAXVOICE; i++) any |= s->v[i].on;
+        if (any) s->tail += n; else s->quiet += n;
 #ifndef MM_NO_REVERB
-            if (s->quiet > s->rate * 3 / 2) break;      /* then 1.5 s of reverb tail */
+        if (s->quiet > s->rate * 3 / 2) return 0;      /* then 1.5 s of reverb tail */
 #else
-            if (s->quiet) break;
+        if (s->quiet) return 0;
 #endif
-            if (s->tail > 3 * s->rate) break;
-        }
-        memset(mix, 0, sizeof mix);
+        if (s->tail > 3 * s->rate) return 0;
+    }
+    memset(mix, 0, sizeof mix);
 #ifndef MM_NO_REVERB
-        memset(s->rv_in, 0, sizeof s->rv_in);
+    memset(s->rv_in, 0, sizeof s->rv_in);
 #endif
-        render_block(s, mix, n);
+    render_block(s, mix, n);
 #ifndef MM_NO_REVERB
-        rv_run(&s->rv, s->rv_in, mix, n);
+    rv_run(&s->rv, s->rv_in, mix, n);
 #endif
-        for (int k = 0; k < 2 * n; k++) {
-            float x = mix[k] * MASTER, a = x < 0 ? -x : x;
-            if (a > .75f) {               /* soft knee: smooth instead of hard clipping */
-                a = .75f + .25f * (float)tanh((a - .75f) * 4);
-                x = x < 0 ? -a : a;
-            }
-            out[2 * done + k] = (short)(x * 32767);
+    for (int k = 0; k < 2 * n; k++) {
+        float x = mix[k] * MASTER, a = x < 0 ? -x : x;
+        if (a > .75f) {               /* soft knee: smooth instead of hard clipping */
+            a = .75f + .25f * (float)tanh((a - .75f) * 4);
+            x = x < 0 ? -a : a;
         }
-        done += n;
-        s->now += n;
+        s->pend[k] = (short)(x * 32767);
+    }
+    s->npend = n; s->ppos = 0;
+    s->now += n;
+    return 1;
+}
+
+/* the blocks follow the song alone, never the size of the calls, so the
+   output does not depend on how many frames each call asks for */
+int mm_render(mm_synth *s, short *out, int frames) {
+    int done = 0;
+    while (done < frames) {
+        if (s->ppos >= s->npend && !render_one(s)) break;
+        int k = s->npend - s->ppos;
+        if (k > frames - done) k = frames - done;
+        memcpy(out + 2 * done, s->pend + 2 * s->ppos, 2 * k * sizeof *out);
+        s->ppos += k; done += k;
     }
     return done;
+}
+
+int mm_ended(const mm_synth *s) {
+    return s->loaded && s->cur >= s->nev;
+}
+
+void mm_set_loop(mm_synth *s, int on) {
+    s->loop = on != 0;
 }
 
 /* ---------- Standard MIDI File parser ---------- */
@@ -804,11 +866,17 @@ static int add_event(mm_synth *s, uint32_t tick, int type, int ch, int a, int b,
     return 0;
 }
 
-/* tolerant parser: a damaged track keeps the events read before the damage */
-static int parse_track(mm_synth *s, const uint8_t *buf, size_t size) {
+/* tolerant parser: a damaged track keeps the events read before the damage.
+   Its ticks start at 'base'. *end is where the track ends: its end-of-track
+   event, at most 8 beats after its last other event (a damaged time value must
+   not give hours of silence), or without one the tick of that last event.
+   seq (format 2): the end-of-track event is placed at *end, not at its tick. */
+static int parse_track(mm_synth *s, const uint8_t *buf, size_t size, uint32_t base, int seq,
+                       uint32_t *end) {
     size_t pos = 0;
-    uint32_t tick = 0, delta, len;
+    uint32_t tick = base, delta, len, last = base;
     uint8_t running = 0;
+    int eot = 0;
     while (pos < size) {
         if (read_vlq(buf, size, &pos, &delta) < 0 || pos >= size) break;
         tick += delta;
@@ -820,12 +888,12 @@ static int parse_track(mm_synth *s, const uint8_t *buf, size_t size) {
             if (pos >= size) break;
             uint8_t meta = buf[pos++];
             if (read_vlq(buf, size, &pos, &len) < 0 || len > size - pos) break;
-            if (meta == 0x51 && len == 3 && add_event(s, tick, EV_TEMPO, 0, 0, 0,
-                    (uint32_t)buf[pos] << 16 | buf[pos + 1] << 8 | buf[pos + 2]) < 0) return -1;
-            if (meta == 0x2f) {              /* end of track: the song lasts until here */
-                if (add_event(s, tick, EV_END, 0, 0, 0, 0) < 0) return -1;
-                break;
+            if (meta == 0x51 && len == 3) {
+                if (add_event(s, tick, EV_TEMPO, 0, 0, 0,
+                        (uint32_t)buf[pos] << 16 | buf[pos + 1] << 8 | buf[pos + 2]) < 0) return -1;
+                last = tick;
             }
+            if (meta == 0x2f) { eot = 1; break; }            /* end of track */
             pos += len;
             continue;
         }
@@ -849,9 +917,14 @@ static int parse_track(mm_synth *s, const uint8_t *buf, size_t size) {
         case 0xb0: r = add_event(s, tick, EV_CONTROL, ch, a, b, 0); break;
         case 0xc0: r = add_event(s, tick, EV_PROGRAM, ch, a, 0, 0); break;
         case 0xe0: r = add_event(s, tick, EV_PITCH, ch, a, b, 0); break;
+        default: continue;                                   /* aftertouch: ignored */
         }
         if (r < 0) return -1;
+        last = tick;
     }
+    *end = eot && tick - last <= 8 * (uint32_t)s->tpq ? tick : eot ? last + 8 * (uint32_t)s->tpq : last;
+    /* the song lasts until the end of its tracks */
+    if (eot && add_event(s, seq ? *end : tick, EV_END, 0, 0, 0, 0) < 0) return -1;
     return 0;
 }
 
@@ -873,38 +946,80 @@ int mm_load_mem(mm_synth *s, const void *data, size_t size) {
     }
     if (size < pos + 14 || memcmp(buf + pos, "MThd", 4) || be32(buf + pos + 4) < 6) return -1;
     unsigned format = be16(buf + pos + 8), tracks = be16(buf + pos + 10), division = be16(buf + pos + 12);
-    if (format > 1 || (division & 0x8000) || !division) return -1;
+    if (format > 2 || (division & 0x8000) || !division) return -1;
     s->tpq = division;
     pos += 8 + be32(buf + pos + 4);
     s->nev = 0;
     s->loaded = 0;
+    /* format 0 and 1: all tracks play together from tick 0. Format 2: each
+       track is a sequence of its own; they play one after another, each
+       starting where the previous one ended, with the sounding notes
+       released and the tempo back to 120 bpm in between (EV_RESET); the
+       channels keep their state */
+    uint32_t base = 0;
     for (unsigned t = 0; t < tracks && pos + 8 <= size; ) {
-        uint32_t len = be32(buf + pos + 4);
+        uint32_t len = be32(buf + pos + 4), tend;
         size_t avail = size - pos - 8;
         if (len > avail) len = (uint32_t)avail;              /* truncated: take what is there */
         if (!memcmp(buf + pos, "MTrk", 4)) {
-            if (parse_track(s, buf + pos + 8, len) < 0) return -1;
+            int n0 = s->nev;
+            if (format == 2 && t > 0 && add_event(s, base, EV_RESET, 0, 0, 0, 0) < 0) return -1;
+            if (parse_track(s, buf + pos + 8, len, base, format == 2, &tend) < 0) return -1;
+            if (format == 2) {                               /* an empty track adds nothing */
+                int k = n0;
+                while (k < s->nev && (s->ev[k].type == EV_RESET || s->ev[k].type == EV_END)) k++;
+                if (k == s->nev) s->nev = n0;
+                else base = tend;
+            }
             t++;
         }                                                    /* other chunks are skipped */
         pos += 8 + (size_t)len;
     }
-    qsort(s->ev, s->nev, sizeof *s->ev, ev_cmp);
-    /* keep one end-of-track marker, at most 8 beats after the last other event
-       (a damaged time value must not give hours of silence) */
+    if (s->nev) qsort(s->ev, s->nev, sizeof *s->ev, ev_cmp);
+    /* a damaged time value or tempo can put an event minutes or hours after
+       the one before it: a gap (all tracks silent) longer than MM_MAX_GAP
+       beats, or than MM_MAX_GAP beats at 120 bpm in time, is shortened to
+       that, the later events moved earlier. The gap counts from the last
+       note on or off: controllers or tempo changes in it do not split it */
+    uint32_t prev = 0, shift = 0, tempo = 500000;
+    for (int i = 0; i < s->nev; i++) {
+        double lim = MM_MAX_GAP * (double)s->tpq;
+        if (tempo > 500000) lim = lim * 500000 / tempo;
+        uint32_t t = s->ev[i].tick - shift, maxgap = (uint32_t)lim;
+        if (t - prev > maxgap) { shift += t - prev - maxgap; t = prev + maxgap; }
+        s->ev[i].tick = t;
+        if (s->ev[i].type <= EV_NOTE_ON || s->ev[i].type == EV_RESET) prev = t;
+        if (s->ev[i].type == EV_TEMPO && s->ev[i].tempo) tempo = s->ev[i].tempo;
+        if (s->ev[i].type == EV_RESET) tempo = 500000;
+    }
+    /* keep one end-of-track marker, at most 8 beats (and 4 s
+       at the tempo there) after the last other event */
     uint32_t last = 0, end = 0;
     int m = 0;
+    tempo = 500000;
     for (int i = 0; i < s->nev; i++) {
         if (s->ev[i].type == EV_END) { if (s->ev[i].tick > end) end = s->ev[i].tick; }
-        else { last = s->ev[i].tick; s->ev[m++] = s->ev[i]; }
+        else {
+            last = s->ev[i].tick; s->ev[m++] = s->ev[i];
+            if (s->ev[i].type == EV_TEMPO && s->ev[i].tempo) tempo = s->ev[i].tempo;
+            if (s->ev[i].type == EV_RESET) tempo = 500000;
+        }
     }
     s->nev = m;
     if (m && end > last) {
-        if (end - last > 8 * s->tpq) end = last + 8 * s->tpq;
+        double lim = 8.0 * s->tpq;
+        if (tempo > 500000) lim = lim * 500000 / tempo;
+        if (end - last > (uint32_t)lim) end = last + (uint32_t)lim;
         add_event(s, end, EV_END, 0, 0, 0, 0);      /* fits: an event was removed */
     }
     memset(s->v, 0, sizeof s->v);
     reset_chans(s);
+    s->age = 0;                       /* the same song gives the same samples */
+#ifndef MM_NO_REVERB
+    rv_clear(&s->rv);
+#endif
     s->cur = 0; s->now = 0; s->last_tick = 0; s->last_tick_t = 0; s->tail = s->quiet = s->ended = 0;
+    s->npend = s->ppos = 0;
     s->tempo = 500000;
     set_next(s);
     s->loaded = s->nev > 0;
