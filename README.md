@@ -19,7 +19,7 @@ programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
 (32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
 flacplay 100 KB, or 113 KB built with frame checksums, midiplay
-about 125 KB, or 75 KB with MIDI_FIT=-DMM_FIT_NONE).
+127 KB, or 75 KB with MIDI_FIT=-DMM_FIT_NONE).
 
 flacplay is the largest: dr_flac works in 64-bit integers, which take
 several instructions each on 32-bit CPUs.
@@ -45,9 +45,9 @@ Options:
 
 Each player in its own static binary carries its own copy of the C
 library code it uses and of audio.c. tinyplay holds all five players
-with one copy of those. 32-bit uClibc with MIDI_FIT=-DMM_FIT_NONE:
-tinyplay 200 KB, the five separate players 365 KB together (glibc:
-1 MB instead of 3.9 MB). install-multi
+with one copy of those. 32-bit uClibc: tinyplay 253 KB, the five
+separate players 416 KB together; with MIDI_FIT=-DMM_FIT_NONE 200 KB
+against 365 KB (glibc: 1 MB instead of 3.9 MB). install-multi
 installs tinyplay and tinyplay.sh, with a link for each player name.
 The separate players stay the default; both build from the same
 sources.
