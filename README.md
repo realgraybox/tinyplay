@@ -11,6 +11,7 @@ aplay ...).
     oggplay     Ogg Vorbis, via stb_vorbis
     wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
     tinyplay.sh plays any of these with the best player found
+    tinyplay    optional: all five players in one binary
 
 Each player is one C file. Output goes to the desktop sound server
 (PulseAudio or PipeWire) when one runs, so it plays alongside other
@@ -35,6 +36,33 @@ Options:
     make FLAC_CRC=1                     # flacplay checks frame checksums
     make MIDI_FIT=-DMM_FIT_NONE         # midiplay: hand-made instruments
                                         # only (smaller)
+
+## One binary (optional)
+
+    make multi                          # tinyplay: all five players
+    make install-multi PREFIX=/usr/local
+    make install-multi LINK="ln -f"     # hard links instead of symlinks
+
+Each player in its own static binary carries its own copy of the C
+library code it uses and of audio.c. tinyplay holds all five players
+with one copy of those: with glibc 1 MB instead of 3.9 MB for the five,
+with uClibc about 40% less than the five together. install-multi
+installs tinyplay and tinyplay.sh, with a link for each player name.
+The separate players stay the default; both build from the same
+sources.
+
+tinyplay picks the player by
+
+    the name it is called by     mp3play song.mp3   (a link)
+    the first argument           tinyplay mp3play song.mp3
+    the file itself              tinyplay song.mp3
+
+For the last it reads the file's first bytes: FLAC, MP3 (also after an
+ID3 tag, and Layer I/II/III frames without one), Ogg Vorbis, MIDI and
+RMID, WAV. Ogg Opus and FLAC in Ogg are refused with a message. Only
+when the bytes don't tell does the extension decide. All options are
+the player's: tinyplay -r -1 song.ogg. Reading stdin needs the player
+named: tinyplay mp3play - < song.mp3.
 
 BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
@@ -125,8 +153,8 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
 
 ## Layout
 
-    flacplay.c midiplay.c mp3play.c oggplay.c wavplay.c tinyplay.sh
-    Makefile
+    flacplay.c midiplay.c mp3play.c oggplay.c wavplay.c tinyplay.c
+    tinyplay.sh Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
                   realgraybox/mmidi v1 (commit 42c75fd), zlib
@@ -142,7 +170,7 @@ To update audio/, mmidi, dr_flac, minimp3 or stb_vorbis, copy the files from tho
 repositories and change the commit noted above.
 
 ## License
-The players, tinyplay.sh, audio/ and mmidi are under the zlib-style
+The players, tinyplay.c, tinyplay.sh, audio/ and mmidi are under the zlib-style
 license in the source file headers. minimp3 is public domain (CC0);
 stb_vorbis is MIT or public domain, and dr_flac public domain or
 MIT-0, as you choose.

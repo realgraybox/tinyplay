@@ -7,6 +7,9 @@
 #   make FLAC_CRC=1       flacplay checks FLAC frame checksums
 #   make MIDI_FIT=-DMM_FIT_NONE   midiplay with mmidi's hand-made
 #                         instruments only (smaller; see mmidi's README)
+#   make multi            all players in one binary, tinyplay
+#   make install-multi    it, plus a link for each player name
+#                         (LINK="ln -f" for hard links)
 
 CC       ?= cc
 ARCH     ?=
@@ -18,6 +21,7 @@ PREFIX   ?= /usr/local
 FLAC_CRC ?=
 MIDI_FIT ?=
 BINDIR   ?= $(PREFIX)/bin
+LINK     ?= ln -sf
 
 # gnu99: pcm.c (TinyALSA) needs struct timespec from the GNU headers
 ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) -I.
@@ -51,12 +55,59 @@ oggplay: oggplay.c third_party/stb_vorbis.c $(AUDIO_DEP)
 wavplay: wavplay.c $(AUDIO_DEP)
 	$(CC) $(ALL_CFLAGS) wavplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
 
+# All players in one binary: each player's main() becomes <name>_main,
+# tinyplay.c picks one. The objects go to multi/.
+M = multi
+MULTI_OBJ = $(M)/tinyplay.o $(M)/flacplay.o $(M)/midiplay.o $(M)/mp3play.o \
+            $(M)/oggplay.o $(M)/wavplay.o $(M)/mmidi.o $(M)/audio.o $(M)/pcm.o
+
+multi: tinyplay
+
+tinyplay: $(MULTI_OBJ)
+	$(CC) $(ALL_CFLAGS) $(MULTI_OBJ) -o $@ $(LDFLAGS) $(LDLIBS)
+
+$(M)/tinyplay.o: tinyplay.c
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -c tinyplay.c -o $@
+$(M)/flacplay.o: flacplay.c third_party/dr_flac.h audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) $(FLAC_DEF) -Dmain=flacplay_main -c flacplay.c -o $@
+$(M)/midiplay.o: midiplay.c $(MMIDI)/mmidi.h audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -Dmain=midiplay_main -c midiplay.c -o $@
+$(M)/mp3play.o: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -Dmain=mp3play_main -c mp3play.c -o $@
+$(M)/oggplay.o: oggplay.c third_party/stb_vorbis.c audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -Dmain=oggplay_main -c oggplay.c -o $@
+$(M)/wavplay.o: wavplay.c audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -Dmain=wavplay_main -c wavplay.c -o $@
+$(M)/mmidi.o: $(MMIDI)/mmidi.c $(MMIDI)/mmidi.h $(MMIDI)/gm_tables.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -DMM_NO_OSS $(MIDI_FIT) -c $(MMIDI)/mmidi.c -o $@
+$(M)/audio.o: $(AUDIO_DEP)
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -c audio/audio.c -o $@
+$(M)/pcm.o: $(AUDIO_DEP)
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -c audio/pcm.c -o $@
+
 install: all
 	mkdir -p $(DESTDIR)$(BINDIR)
 	cp $(PLAYERS) tinyplay.sh $(DESTDIR)$(BINDIR)/
 	chmod 755 $(DESTDIR)$(BINDIR)/tinyplay.sh
 
-clean:
-	rm -f $(PLAYERS)
+install-multi: multi
+	mkdir -p $(DESTDIR)$(BINDIR)
+	cp tinyplay tinyplay.sh $(DESTDIR)$(BINDIR)/
+	chmod 755 $(DESTDIR)$(BINDIR)/tinyplay.sh
+	cd $(DESTDIR)$(BINDIR) && for p in $(PLAYERS); do \
+	    rm -f $$p && $(LINK) tinyplay $$p; done
 
-.PHONY: all install clean
+clean:
+	rm -f $(PLAYERS) tinyplay
+	rm -rf $(M)
+
+.PHONY: all multi install install-multi clean
