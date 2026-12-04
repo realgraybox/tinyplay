@@ -68,6 +68,12 @@ int mm_ended(const mm_synth *s);
    setting stays across song loads */
 void mm_set_loop(mm_synth *s, int on);
 
+/* how many times the loaded song has started again while looping: 0 during
+   the first pass, 1 during the second, ...; back to 0 at each load. For N
+   gapless passes: loop on, and once mm_passes() reaches N - 1, loop off: the
+   last pass then ends with its tail */
+int mm_passes(const mm_synth *s);
+
 /* send a live MIDI channel message (no file needed) */
 void mm_midi(mm_synth *s, int status, int d1, int d2);
 

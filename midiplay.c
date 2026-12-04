@@ -28,7 +28,7 @@
  *   midiplay -p [-q] [-r N] file.mid > out.raw
  *
  *   -q      quiet: no messages from midiplay
- *   -r N    play N times; N < 1 (e.g. -1): until stopped, gapless
+ *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
  *           (--loop N is the same)
  *   -b B    use only this audio backend
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
@@ -36,10 +36,10 @@
  * Plays Standard MIDI Files, format 0, 1 and 2, and RIFF RMID (.rmi).
  * The file is read into memory first, so -r works from a pipe too.
  *
- * Repeats: -r -1 loops gaplessly (mmidi's loop mode: the song starts
- * again at its end-of-track marker, notes still ringing carry on). With
- * a count (-r 3), each repeat starts after the last notes and the reverb
- * have faded, as mmidi's API does not tell when a loop has wrapped.
+ * Repeats are gapless (mmidi's loop mode): the song starts again at its
+ * end-of-track marker, and notes still ringing carry on into the next
+ * pass; the last pass ends with its tail. A song without length (all
+ * events at once) cannot loop and is loaded again instead.
  *
  * Ctrl-C stops at once; a second Ctrl-C kills it.
  */
@@ -57,8 +57,10 @@
 #include "audio/audio.h"
 
 #define RATE 44100              /* mmidi renders at this rate */
-#define BLOCK 4096              /* frames per render (any size gives the
-                                   same output) */
+#define BLOCK 4096              /* frames per audio write */
+#define STEP 256                /* frames per render: mm_passes() is checked
+                                   after each, so a pass is counted exactly
+                                   (any size gives the same output) */
 
 static volatile sig_atomic_t stop;
 
@@ -145,7 +147,7 @@ int main(int argc, char **argv) {
     size_t size = 0;
     mm_synth *synth;
     FILE *f;
-    long repeat = 1, pass = 0;
+    long repeat = 1, reloads = 0;
     int quiet = 0, to_stdout = 0, opened = 0, i, rc = 0;
 
     for (i = 1; i < argc; i++) {
@@ -205,8 +207,9 @@ int main(int argc, char **argv) {
     }
     if (!quiet)
         fprintf(stderr, "midiplay: %s: General MIDI, built-in sounds\n", path);
-    if (repeat < 1)
-        mm_set_loop(synth, 1);  /* for ever: gapless, mm_render never ends */
+    /* gapless repeats: loop, and stop looping during the last pass */
+    if (repeat != 1)
+        mm_set_loop(synth, 1);
 
     /*
      * sigaction without SA_RESTART, so a blocked write returns on Ctrl-C.
@@ -233,11 +236,25 @@ int main(int argc, char **argv) {
     }
 
     while (!stop) {
-        int n = mm_render(synth, pcm, BLOCK);
+        int n = 0, over = 0, err;
+
+        /* fill a block, a few frames at a time, watching the pass count */
+        while (n < BLOCK) {
+            int got = mm_render(synth, pcm + 2 * n, STEP);
+
+            n += got;
+            /* the last pass has begun: let it end, with its tail */
+            if (repeat > 1 && mm_passes(synth) + reloads >= repeat - 1)
+                mm_set_loop(synth, 0);
+            if (got < STEP) {
+                over = 1;
+                break;
+            }
+        }
 
         if (n > 0) {
-            int err = to_stdout ? write_all(STDOUT_FILENO, pcm, (size_t)n * 4)
-                                : audio_write(pcm, n);
+            err = to_stdout ? write_all(STDOUT_FILENO, pcm, (size_t)n * 4)
+                            : audio_write(pcm, n);
             if (err < 0) {
                 if (!stop) {
                     fprintf(stderr, "midiplay: output failed\n");
@@ -246,9 +263,16 @@ int main(int argc, char **argv) {
                 break;
             }
         }
-        if (n < BLOCK) {        /* song over, tail faded: again, or done */
-            if (repeat >= 1 && ++pass >= repeat)
+        if (over) {
+            /*
+             * The song ended. With looping on, it ends only if it has no
+             * length (it cannot loop): load it again for the next pass.
+             */
+            long done = mm_passes(synth) + reloads + 1;
+
+            if (repeat >= 1 && done >= repeat)
                 break;
+            reloads = done;
             if (mm_load_mem(synth, data, size) != 0)
                 break;
         }
