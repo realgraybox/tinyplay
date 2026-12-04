@@ -19,7 +19,7 @@ programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
 (32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
 flacplay 100 KB, or 113 KB built with frame checksums, midiplay
-118 KB, or 74 KB with MIDI_FIT=-DMM_FIT_NONE).
+about 125 KB, or 75 KB with MIDI_FIT=-DMM_FIT_NONE).
 
 flacplay is the largest: dr_flac works in 64-bit integers, which take
 several instructions each on 32-bit CPUs.
@@ -45,8 +45,9 @@ Options:
 
 Each player in its own static binary carries its own copy of the C
 library code it uses and of audio.c. tinyplay holds all five players
-with one copy of those: with glibc 1 MB instead of 3.9 MB for the five,
-with uClibc about 40% less than the five together. install-multi
+with one copy of those. 32-bit uClibc with MIDI_FIT=-DMM_FIT_NONE:
+tinyplay 200 KB, the five separate players 365 KB together (glibc:
+1 MB instead of 3.9 MB). install-multi
 installs tinyplay and tinyplay.sh, with a link for each player name.
 The separate players stay the default; both build from the same
 sources.
@@ -157,7 +158,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     tinyplay.sh Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit 42c75fd), zlib
+                  realgraybox/mmidi v1 (commit 3e5ced4), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3

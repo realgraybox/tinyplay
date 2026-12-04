@@ -2816,7 +2816,7 @@ static const short p_fit_39[] = {Z, FC, -2758, RESO, 7, MEFC, 1800, MEDEC, 1672,
 static const short p_fit_31[] = {Z, FC, -1356, MEFC, 1012, MEDEC, -2293, MESUS, -311, DECV, 444, SUSV, -32, RELV, -589, ATTEN, 48, I(FINGER), END};   /* program 31 */
 #define FIT_P31 {"Gtr Harmonics", 0, p_fit_31}
 #else
-#define FIT_P31 {"Gtr Harmonics", 0, p_harmonic}
+#define FIT_P31 {"Gtr Harmonics", 0, p_nylon}
 #endif
 #if MM_FIT_STRINGS
 #define FIT_P40 {"Violin", VIOLIN}
@@ -2862,7 +2862,7 @@ static const short p_fit_46[] = {Z, FC, 6125, MEFC, -4050, DECV, -161, RELV, 252
 #if MM_FIT_STRINGS
 #define FIT_P47 {"Timpani", TIMPANI}
 #else
-#define FIT_P47 {"Timpani", DRUMS}
+#define FIT_P47 {"Timpani", VIBES}
 #endif
 #if MM_FIT_STRINGS
 static const short p_fit_48[] = {Z, ATTEN, -225, FINE, -18, G_PAN, -500, G_VIBLFO_PITCH, 15, G_VIBLFO_FREQ, -800, I(ENS), Z, ATTEN, -225, G_VIBLFO_PITCH, 15, G_VIBLFO_FREQ, -500, I(ENS), Z, ATTEN, -225, FINE, 18, G_PAN, 500, G_VIBLFO_PITCH, 15, G_VIBLFO_FREQ, -1100, I(ENS), END};   /* program 48 */
@@ -2892,7 +2892,7 @@ static const short p_fit_51[] = {Z, FC, -1500, MEFC, 3700, ATKV, 4000, ATTEN, -3
 static const short p_fit_52[] = {Z, G_VIBLFO_FREQ, -1183, G_VIBLFO_PITCH, 35, G_VIBLFO_DELAY, -2786, ATTEN, 113, I(CHOIR), Z, G_VIBLFO_FREQ, -886, G_VIBLFO_PITCH, 35, G_VIBLFO_DELAY, -3986, ATTEN, 113, FINE, 6, I(CHOIR), END};   /* program 52 */
 #define FIT_P52 {"Choir Aahs", 0, p_fit_52}
 #else
-#define FIT_P52 {"Choir Aahs", STRINGS}
+#define FIT_P52 {"Choir Aahs", 0, p_frhorn}
 #endif
 #if MM_FIT_STRINGS
 static const short p_fit_55[] = {Z, KR(0, 41), DECV, 2600, ATTEN, 80, I(ORCHHIT), Z, KR(42, 53), DECV, 1000, ATTEN, 7, I(ORCHHIT), Z, KR(54, 65), DECV, 600, ATTEN, 35, I(ORCHHIT), Z, KR(66, 77), DECV, -400, ATTEN, 25, I(ORCHHIT), Z, KR(78, 127), DECV, -1300, ATTEN, 30, I(ORCHHIT), END};   /* program 55 */
@@ -3204,13 +3204,13 @@ static const short p_fit_108[] = {Z, ATTEN, -110, I(MARIMBA), END};   /* program
 static const short p_fit_53[] = {Z, ATTEN, 8, I(SPACEVOX), END};   /* program 53 */
 #define FIT_P53 {"Voice Oohs", 0, p_fit_53}
 #else
-#define FIT_P53 {"Voice Oohs", VIBES}
+#define FIT_P53 {"Voice Oohs", 0, p_frhorn}
 #endif
 #if MM_FIT_PADS
 static const short p_fit_54[] = {Z, ATTEN, 182, I(HALOPAD), END};   /* program 54 */
 #define FIT_P54 {"Synth Voice", 0, p_fit_54}
 #else
-#define FIT_P54 {"Synth Voice", VIBES}
+#define FIT_P54 {"Synth Voice", 0, p_frhorn}
 #endif
 #if MM_FIT_PADS
 #define FIT_P88 {"New Age Pad", FANTASIA}
@@ -3300,7 +3300,7 @@ static const short p_fit_103[] = {Z, ATTEN, -72, I(FANTASIA), END};   /* program
 #if MM_FIT_PERC
 #define FIT_P117 {"Melodic Tom", MELTOM}
 #else
-#define FIT_P117 {"Melodic Tom", DRUMS}
+#define FIT_P117 {"Melodic Tom", PIANO}
 #endif
 #if MM_FIT_PERC
 #define FIT_P115 {"Woodblock", WOODBLK}
@@ -3310,12 +3310,12 @@ static const short p_fit_103[] = {Z, ATTEN, -72, I(FANTASIA), END};   /* program
 #if MM_FIT_PERC
 #define FIT_P116 {"Taiko Drum", TAIKO}
 #else
-#define FIT_P116 {"Taiko Drum", DRUMS}
+#define FIT_P116 {"Taiko Drum", PIANO}
 #endif
 #if MM_FIT_PERC
 #define FIT_P118 {"Synth Drum", SYNDRUM}
 #else
-#define FIT_P118 {"Synth Drum", DRUMS}
+#define FIT_P118 {"Synth Drum", PIANO}
 #endif
 #if MM_FIT_SFX
 #define FIT_P120 {"Gtr Fret Noise", FRETNOISE}
@@ -3346,7 +3346,7 @@ static const short p_fit_121[] = {Z, I(BREATHNZ), Z, I(BREATHPF), END};   /* pro
 #if MM_FIT_SFX
 #define FIT_P125 {"Helicopter", HELI}
 #else
-#define FIT_P125 {"Helicopter", 0, p_heli}
+#define FIT_P125 {"Helicopter", 0, p_applause}
 #endif
 #if MM_FIT_SFX
 #define FIT_P126 {"Applause", APPLAUSE}
@@ -3417,10 +3417,57 @@ static const PresetDef gm[128] = {
 static const signed char gm_vol_db[128] = {
     [87] = -3,                                    /* bass + lead */
 /*<fit-voltrims>*/
+#if !MM_FIT_PIANO
+    [0] = -2, [1] = -2, [2] = -2, [6] = -5, [7] = -3,
+#endif
+#if !MM_FIT_GUITAR
+    [24] = 2, [26] = 3, [27] = -2, [28] = 2, [29] = -5, [30] = -3,
+    [104] = -3, [105] = 3, [106] = -3,
+#endif
 #if !MM_FIT_BASS
-    [32] = -2, [33] = -2, [34] = -2, [35] = -2,   /* acoustic/finger/pick/fretless bass */
-    [36] = -3, [37] = -3,                         /* slap basses (plucked, already softer) */
-    [38] = -3, [39] = -3,                         /* synth basses */
+    [32] = 2, [34] = -2, [35] = 1, [36] = 2, [37] = -3, [38] = 2,
+    [39] = 3,
+#endif
+#if !MM_FIT_STRINGS
+    [40] = -4, [41] = -4, [42] = -4, [43] = -5, [44] = -6, [45] = -3,
+    [46] = 5, [47] = -2, [48] = -8, [49] = -7, [50] = -12, [51] = -3,
+    [110] = -6,
+#endif
+#if !MM_FIT_BRASS
+    [56] = -6, [57] = -6, [58] = -5, [59] = -10, [60] = 5, [61] = -7,
+    [62] = -2, [63] = -4,
+#endif
+#if !MM_FIT_REED
+    [64] = -8, [65] = -8, [66] = -7, [67] = -31, [68] = -6, [69] = -6,
+    [70] = -7, [71] = -7, [109] = -7, [111] = -7,
+#endif
+#if !MM_FIT_PIPE
+    [72] = -3, [73] = -4, [74] = -3, [75] = -5, [76] = -4, [77] = -2,
+    [78] = -23,
+#endif
+#if !MM_FIT_ORGAN
+    [19] = -2, [21] = -2, [23] = -3,
+#endif
+#if !MM_FIT_LEAD
+    [81] = 2, [83] = 2, [84] = -2, [85] = -2, [87] = 7,
+#endif
+#if !MM_FIT_CHROM
+    [8] = -9, [9] = -6, [10] = -3, [12] = -5, [13] = -6, [14] = -4,
+    [96] = -3, [98] = -4,
+#endif
+#if !MM_FIT_PADS
+    [88] = -4, [89] = -3, [90] = -3, [91] = -5, [92] = -7, [94] = 2,
+    [95] = -4, [99] = 2, [100] = -3, [101] = -4, [102] = -4, [103] = 2,
+#endif
+#if !MM_FIT_PERC
+    [112] = -5, [113] = -6, [115] = -5, [116] = 4, [118] = 3,
+#endif
+#if !MM_FIT_SFX
+    [120] = -7, [121] = -6, [122] = 3, [123] = -4, [124] = -7, [125] = -9,
+    [126] = -11,
+#endif
+#if !MM_FIT_DRUMS
+    [119] = -18,
 #endif
 /*</fit-voltrims>*/
 };
