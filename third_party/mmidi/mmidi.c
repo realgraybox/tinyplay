@@ -981,13 +981,16 @@ int mm_load_mem(mm_synth *s, const void *data, size_t size) {
        beats, or than MM_MAX_GAP beats at 120 bpm in time, is shortened to
        that, the later events moved earlier. The gap counts from the last
        note on or off: controllers or tempo changes in it do not split it */
-    uint32_t prev = 0, shift = 0, tempo = 500000;
+    uint32_t prev = 0, placed = 0, shift = 0, tempo = 500000;
     for (int i = 0; i < s->nev; i++) {
         double lim = MM_MAX_GAP * (double)s->tpq;
         if (tempo > 500000) lim = lim * 500000 / tempo;
         uint32_t t = s->ev[i].tick - shift, maxgap = (uint32_t)lim;
-        if (t - prev > maxgap) { shift += t - prev - maxgap; t = prev + maxgap; }
-        s->ev[i].tick = t;
+        if (t - prev > maxgap) {      /* never before an event already placed: the order stays */
+            uint32_t nt = prev + maxgap > placed ? prev + maxgap : placed;
+            shift += t - nt; t = nt;
+        }
+        s->ev[i].tick = placed = t;
         if (s->ev[i].type <= EV_NOTE_ON || s->ev[i].type == EV_RESET) prev = t;
         if (s->ev[i].type == EV_TEMPO && s->ev[i].tempo) tempo = s->ev[i].tempo;
         if (s->ev[i].type == EV_RESET) tempo = 500000;
