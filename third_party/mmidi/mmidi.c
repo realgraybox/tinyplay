@@ -321,6 +321,7 @@ struct mm_synth {
     int tail, quiet, ended;
     int loaded;                       /* a file is loaded: the song can end */
     int loop;                         /* mm_set_loop: the song starts again at its end */
+    int passes;                       /* how many times it has started again (mm_passes) */
     short pend[2 * BLOCK];            /* the current block's frames ... */
     int npend, ppos;                  /* ... and how many of them are handed out */                  /* samples after the last event, with and without voices */
 #ifndef MM_NO_REVERB
@@ -773,6 +774,7 @@ static int render_one(mm_synth *s) {
             if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
         reset_chans(s);
         s->cur = 0; s->last_tick = 0; s->tempo = 500000;   /* last_tick_t: the end, the new start */
+        s->passes++;
         set_next(s);
     }
     int n = BLOCK;
@@ -837,6 +839,10 @@ int mm_ended(const mm_synth *s) {
 
 void mm_set_loop(mm_synth *s, int on) {
     s->loop = on != 0;
+}
+
+int mm_passes(const mm_synth *s) {
+    return s->passes;
 }
 
 /* ---------- Standard MIDI File parser ---------- */
@@ -1023,6 +1029,7 @@ int mm_load_mem(mm_synth *s, const void *data, size_t size) {
 #endif
     s->cur = 0; s->now = 0; s->last_tick = 0; s->last_tick_t = 0; s->tail = s->quiet = s->ended = 0;
     s->npend = s->ppos = 0;
+    s->passes = 0;
     s->tempo = 500000;
     set_next(s);
     s->loaded = s->nev > 0;

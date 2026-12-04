@@ -89,10 +89,9 @@ drum kit, synthesized at start-up, so no soundfont or sample file is
 needed. The default build takes mmidi's default bank (instruments
 fitted to TimGM6mb); MIDI_FIT chooses families as mmidi's FIT does
 (see mmidi's README). Output is identical to mmidi's own mmplay.
--r -1 loops gaplessly: the song starts again at its end-of-track
-marker, and notes still ringing carry on into the next pass. With a
-count (-r 3) each repeat starts after the notes and reverb have faded,
-as mmidi does not yet tell when a loop has wrapped.
+Repeats (-r N, and -r -1 for ever) are gapless: the song starts again
+at its end-of-track marker, notes still ringing carry on into the next
+pass, and the last pass ends with its tail.
 
 tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
@@ -130,7 +129,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit db6c6bf), zlib
+                  realgraybox/mmidi v1 (commit 42c75fd), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3
