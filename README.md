@@ -130,7 +130,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     Makefile
     audio/        copy of realgraybox/audio (commit 7a8d412)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit 58463d4), zlib
+                  realgraybox/mmidi v1 (commit db6c6bf), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3
