@@ -37,6 +37,19 @@ Options:
     make MIDI_FIT=-DMM_FIT_NONE         # midiplay: hand-made instruments
                                         # only (smaller)
 
+## Release archives
+
+    make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static \
+              CC=i386-linux-uclibc-gcc ARCH=-march=i386
+    make dist VERSION=1.0.0 PLATFORM=x86_64-linux-glibc \
+              LDFLAGS="-s -Wl,--gc-sections"        # dynamic
+
+Each makes tinyplay-VERSION-PLATFORM.tar.gz (all five players, tinyplay,
+tinyplay.sh, README.md, LICENSE, THIRD-PARTY-NOTICES) and its .sha256.
+A dynamic build needs at least the glibc of the machine it is built
+on; see which with
+objdump -T tinyplay | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
 ## One binary (optional)
 
     make multi                          # tinyplay: all five players
@@ -171,7 +184,9 @@ To update audio/, mmidi, dr_flac, minimp3 or stb_vorbis, copy the files from tho
 repositories and change the commit noted above.
 
 ## License
-The players, tinyplay.c, tinyplay.sh, audio/ and mmidi are under the zlib-style
-license in the source file headers. minimp3 is public domain (CC0);
-stb_vorbis is MIT or public domain, and dr_flac public domain or
-MIT-0, as you choose.
+tinyplay (the players, tinyplay.c, tinyplay.sh) and audio/ are under
+the zlib-style license in LICENSE and the source file headers.
+THIRD-PARTY-NOTICES lists the other components with their licenses
+(TinyALSA BSD 3-clause, minimp3 CC0, stb_vorbis and dr_flac public
+domain or MIT, mmidi zlib, and uClibc's LGPL 2.1 for statically linked
+builds) and is part of every release archive.

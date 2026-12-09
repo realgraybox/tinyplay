@@ -10,6 +10,10 @@
 #   make multi            all players in one binary, tinyplay
 #   make install-multi    it, plus a link for each player name
 #                         (LINK="ln -f" for hard links)
+#   make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static
+#                         release archive: all players, tinyplay,
+#                         tinyplay.sh, README, licenses; + .sha256
+#                         (dynamic build: also LDFLAGS="-s -Wl,--gc-sections")
 
 CC       ?= cc
 ARCH     ?=
@@ -22,6 +26,8 @@ FLAC_CRC ?=
 MIDI_FIT ?=
 BINDIR   ?= $(PREFIX)/bin
 LINK     ?= ln -sf
+VERSION  ?= 1.0.0
+PLATFORM ?= $(shell uname -m)-linux
 
 # gnu99: pcm.c (TinyALSA) needs struct timespec from the GNU headers
 ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) -I.
@@ -106,8 +112,21 @@ install-multi: multi
 	cd $(DESTDIR)$(BINDIR) && for p in $(PLAYERS); do \
 	    rm -f $$p && $(LINK) tinyplay $$p; done
 
+DIST = tinyplay-$(VERSION)-$(PLATFORM)
+DIST_DOCS = README.md LICENSE THIRD-PARTY-NOTICES
+
+dist: all multi
+	rm -rf $(DIST) $(DIST).tar.gz
+	mkdir $(DIST)
+	cp $(PLAYERS) tinyplay tinyplay.sh $(DIST_DOCS) $(DIST)/
+	chmod 755 $(DIST)/tinyplay.sh
+	tar -cf - $(DIST) | gzip -9 > $(DIST).tar.gz
+	sha256sum $(DIST).tar.gz > $(DIST).tar.gz.sha256
+	rm -rf $(DIST)
+	@echo "$(DIST).tar.gz"
+
 clean:
 	rm -f $(PLAYERS) tinyplay
-	rm -rf $(M)
+	rm -rf $(M) tinyplay-*-*/
 
-.PHONY: all multi install install-multi clean
+.PHONY: all multi install install-multi dist clean
