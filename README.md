@@ -173,7 +173,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
 
     flacplay.c midiplay.c mp3play.c oggplay.c wavplay.c tinyplay.c
     tinyplay.sh Makefile
-    audio/        copy of realgraybox/audio (commit 7a8d412)
+    audio/        copy of realgraybox/audio (commit 9446a19)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
                   realgraybox/mmidi v1 (commit 3e5ced4), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
