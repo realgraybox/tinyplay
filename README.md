@@ -82,6 +82,10 @@ BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
 first, then OSS, then TinyALSA.
 
+The sound server gets a 120 ms buffer, taken 20 ms at a time
+(PULSE="-DAUDIO_PULSE_LATENCY_MS=120 -DAUDIO_PULSE_PERIOD_MS=20", the
+default). Less can make midiplay stutter in dense passages.
+
 ## Use
 
     flacplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.flac|-
