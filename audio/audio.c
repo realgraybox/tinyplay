@@ -42,6 +42,7 @@
 	#include <stdlib.h>
 	#include <sys/socket.h>
 	#include <sys/un.h>
+	#include <time.h>
 #endif
 
 //at main.c compile time include pcm.c (and pcm.h)
@@ -54,6 +55,20 @@ static int audio_channels;
 
 #ifdef AUDIO_HAVE_OSS
 static int oss_fd = -1;
+static int oss_frag_bytes;          /* fragment size the driver uses (0 = unknown) */
+static long long oss_written;       /* bytes written to the device since it was set up */
+
+/*
+ * Fragments to ask the OSS driver for: 0xMMMMSSSS = MMMM fragments of 2^SSSS
+ * bytes. 16 x 4096 bytes is 16 x 21 ms at 48 kHz stereo. Some drivers choose
+ * huge fragments by themselves (seen: ALSA's OSS emulation on Intel HDA, 32 x
+ * 512 ms) and only count a fragment as queued once it is full. It is only a
+ * request; drivers may round it (the same driver then gave 16 x 128 ms) or
+ * ignore it.
+ */
+#ifndef AUDIO_OSS_FRAGMENT
+#define AUDIO_OSS_FRAGMENT 0x0010000C
+#endif
 #endif
 
 #ifdef AUDIO_HAVE_TINYALSA
@@ -63,23 +78,43 @@ static struct pcm *tiny_pcm;
 #ifdef AUDIO_HAVE_OSS
 static int audio_init_oss(int rate, int channels);
 static int audio_write_oss(const int16_t *pcm, int frames);
+static int audio_queued_oss(void);
 static void audio_close_oss(int drain);
 #endif
 
 #ifdef AUDIO_HAVE_TINYALSA
 static int audio_init_tinyalsa(int rate, int channels);
 static int audio_write_tinyalsa(const int16_t *pcm, int frames);
+static int audio_queued_tinyalsa(void);
 static void audio_close_tinyalsa(int drain);
+#endif
+
+#if defined(AUDIO_HAVE_OSS) || defined(AUDIO_HAVE_TINYALSA)
+static int rs_to_caller(long long device_frames);
 #endif
 
 #ifdef AUDIO_HAVE_PULSE
 static int audio_init_pulse(int rate, int channels);
 static int audio_write_pulse(const int16_t *pcm, int frames);
+static int audio_queued_pulse(void);
+static int audio_fragment_pulse(void);
 static void audio_close_pulse(int drain);
 #endif
 
 enum audio_backend audio_get_backend(void) {
     return current_backend;
+}
+
+int audio_fragment_frames(void) {
+#ifdef AUDIO_HAVE_OSS
+    if (current_backend == AUDIO_BACKEND_OSS && audio_channels > 0)
+        return rs_to_caller(oss_frag_bytes / (audio_channels * (int)sizeof(int16_t)));
+#endif
+#ifdef AUDIO_HAVE_PULSE
+    if (current_backend == AUDIO_BACKEND_PULSE && audio_channels > 0)
+        return audio_fragment_pulse();
+#endif
+    return 0;
 }
 
 int audio_init_backend(enum audio_backend backend, int rate, int channels) {
@@ -153,6 +188,25 @@ int audio_write(const int16_t *pcm, int frames) {
     }
 }
 
+int audio_queued_frames(void) {
+    switch (current_backend) {
+#ifdef AUDIO_HAVE_OSS
+    case AUDIO_BACKEND_OSS:
+        return audio_queued_oss();
+#endif
+#ifdef AUDIO_HAVE_TINYALSA
+    case AUDIO_BACKEND_TINYALSA:
+        return audio_queued_tinyalsa();
+#endif
+#ifdef AUDIO_HAVE_PULSE
+    case AUDIO_BACKEND_PULSE:
+        return audio_queued_pulse();
+#endif
+    default:
+        return -1;
+    }
+}
+
 static void audio_close_mode(int drain) {
     switch (current_backend) {
 #ifdef AUDIO_HAVE_PULSE
@@ -204,6 +258,15 @@ static uint32_t rs_step;            /* in/out rate, 16.16 fixed point */
 static uint32_t rs_pos;             /* position, 16.16, from rs_prev */
 static int16_t rs_prev[RS_MAX_CHANNELS];
 static int16_t rs_out[RS_OUT_SAMPLES];
+
+/* Device frames (at the device rate) in the caller's frames */
+static int rs_to_caller(long long device_frames) {
+    if (device_frames <= 0)
+        return 0;
+    if (rs_out_rate <= 0 || rs_out_rate == rs_in_rate)
+        return (int)device_frames;
+    return (int)(device_frames * rs_in_rate / rs_out_rate);
+}
 
 static void rs_init(int in_rate, int out_rate) {
     rs_in_rate = in_rate;
@@ -290,6 +353,12 @@ static int audio_init_oss(int rate, int channels) {
     if (ioctl(fd, SNDCTL_DSP_RESET, 0) < 0)
         goto fail;
 
+    /* Must come before the format is set. Failing is not an error. */
+    {
+        int frag = AUDIO_OSS_FRAGMENT;
+        (void)ioctl(fd, SNDCTL_DSP_SETFRAGMENT, &frag);
+    }
+
     if (ioctl(fd, SNDCTL_DSP_SETFMT, &format) < 0)
         goto fail;
 
@@ -323,6 +392,13 @@ static int audio_init_oss(int rate, int channels) {
     audio_rate = rate;
     audio_channels = actual_channels;
     current_backend = AUDIO_BACKEND_OSS;
+    oss_written = 0;
+    oss_frag_bytes = 0;
+    {
+        audio_buf_info bi;
+        if (ioctl(fd, SNDCTL_DSP_GETOSPACE, &bi) == 0 && bi.fragsize > 0)
+            oss_frag_bytes = bi.fragsize;
+    }
 
     if (actual_rate != rate)
         fprintf(stderr, "Audio: OSS %d Hz (resampled to %d Hz), "
@@ -330,6 +406,23 @@ static int audio_init_oss(int rate, int channels) {
     else
         fprintf(stderr, "Audio: OSS %d Hz, %d channel(s), S16_LE\n",
                 audio_rate, audio_channels);
+    if (oss_frag_bytes > actual_rate * audio_channels * 2 / 10)
+        fprintf(stderr, "OSS: the driver uses large fragments (%.0f ms); "
+                "the output delay is higher\n",
+                oss_frag_bytes * 1000.0 / (actual_rate * audio_channels * 2));
+#if defined(AUDIO_DEBUG) || defined(DEBUG_TIMING)
+    {
+        audio_buf_info bi;
+        if (ioctl(fd, SNDCTL_DSP_GETOSPACE, &bi) == 0) {
+            int bytes = bi.fragstotal * bi.fragsize;
+            fprintf(stderr, "DEBUG_TIMING: OSS buffer %d fragments x %d bytes = %d bytes = %.1f ms\n",
+                    bi.fragstotal, bi.fragsize, bytes,
+                    bytes * 1000.0 / (actual_rate * audio_channels * 2));
+        } else {
+            fprintf(stderr, "DEBUG_TIMING: OSS SNDCTL_DSP_GETOSPACE failed: %s\n", strerror(errno));
+        }
+    }
+#endif
 
     return 0;
 
@@ -340,7 +433,10 @@ fail:
 }
 
 static int oss_write_raw(const int16_t *pcm, size_t samples) {
-    return write_all(oss_fd, pcm, samples * sizeof(*pcm));
+    if (write_all(oss_fd, pcm, samples * sizeof(*pcm)) < 0)
+        return -1;
+    oss_written += (long long)(samples * sizeof(*pcm));
+    return 0;
 }
 
 static int audio_write_oss(const int16_t *pcm, int frames) {
@@ -349,12 +445,39 @@ static int audio_write_oss(const int16_t *pcm, int frames) {
     return rs_write(pcm, frames, audio_channels, oss_write_raw);
 }
 
+/*
+ * Frames written but not yet played, or -1 if the driver cannot tell.
+ * Many drivers only update this once per fragment. Some only count full
+ * fragments: the part of a fragment still being filled is missing from
+ * their report. It is added here, so the result is never less than what is
+ * really queued; with drivers that do count it, it is up to one fragment
+ * more (see audio_fragment_frames).
+ */
+static int audio_queued_oss(void) {
+    int bytes = 0;
+    long long b;
+
+    if (oss_fd < 0 || audio_channels <= 0)
+        return -1;
+    if (ioctl(oss_fd, SNDCTL_DSP_GETODELAY, &bytes) < 0)
+        return -1;
+    b = bytes < 0 ? 0 : bytes;
+    if (oss_frag_bytes > 0) {
+        b += oss_written % oss_frag_bytes;
+        if (b > oss_written)
+            b = oss_written;
+    }
+    return rs_to_caller(b / (audio_channels * (long long)sizeof(int16_t)));
+}
+
 static void audio_close_oss(int drain) {
     if (oss_fd >= 0) {
         (void)ioctl(oss_fd, drain ? SNDCTL_DSP_SYNC : SNDCTL_DSP_RESET, 0);
         close(oss_fd);
         oss_fd = -1;
     }
+    oss_frag_bytes = 0;
+    oss_written = 0;
 }
 #endif
 //TinyALSA backend
@@ -422,6 +545,10 @@ static int audio_init_tinyalsa(int rate, int channels) {
     else
         fprintf(stderr, "Audio: TinyALSA %d Hz, %d channel(s), S16_LE\n",
                 rate, channels);
+#if defined(AUDIO_DEBUG) || defined(DEBUG_TIMING)
+    fprintf(stderr, "DEBUG_TIMING: TinyALSA buffer %u frames = %.1f ms\n",
+            pcm_get_buffer_size(tiny_pcm), pcm_get_buffer_size(tiny_pcm) * 1000.0 / out_rate);
+#endif
 
     return 0;
 }
@@ -439,6 +566,17 @@ static int audio_write_tinyalsa(const int16_t *pcm, int frames) {
     if (!tiny_pcm)
         return -1;
     return rs_write(pcm, frames, audio_channels, tiny_write_raw);
+}
+
+/* Frames written but not yet played. 0 before the stream has started and
+ * after an underrun (the kernel then refuses the query; nothing is queued). */
+static int audio_queued_tinyalsa(void) {
+    long delay;
+
+    if (!tiny_pcm)
+        return -1;
+    delay = pcm_get_delay(tiny_pcm);
+    return delay < 0 ? 0 : rs_to_caller(delay);
 }
 
 static void audio_close_tinyalsa(int drain) {
@@ -464,6 +602,8 @@ static void audio_close_tinyalsa(int drain) {
  * Optional compile-time settings:
  *   -DAUDIO_PULSE_APP_NAME="\"mygame\""  name shown in the mixer
  *   -DAUDIO_PULSE_LATENCY_MS=50          target buffer length
+ *   -DAUDIO_PULSE_PERIOD_MS=20           server takes this much at a time
+ *                                        (default: the server decides)
  */
 #ifndef AUDIO_PULSE_APP_NAME
 #define AUDIO_PULSE_APP_NAME "audio"
@@ -480,6 +620,7 @@ static void audio_close_tinyalsa(int drain) {
 #define PULSE_CMD_AUTH                  8u
 #define PULSE_CMD_SET_CLIENT_NAME       9u
 #define PULSE_CMD_DRAIN_PLAYBACK        12u
+#define PULSE_CMD_GET_PLAYBACK_LATENCY  14u
 #define PULSE_CMD_REQUEST               61u
 #define PULSE_CMD_PLAYBACK_KILLED       64u
 #define PULSE_CONTROL                   0xFFFFFFFFu
@@ -489,6 +630,7 @@ static void audio_close_tinyalsa(int drain) {
 #define PULSE_VOLUME_NORM               0x10000u
 #define PULSE_MAX_CHUNK                 65536u
 #define PULSE_RX_MAX                    65536u
+#define PULSE_LATENCY_POLL_MS           10.0    /* ask the server this often */
 
 static int pulse_fd = -1;
 static uint32_t pulse_version;          /* negotiated protocol version */
@@ -496,6 +638,14 @@ static uint32_t pulse_tag;              /* next request tag */
 static uint32_t pulse_channel = PULSE_INVALID;
 static size_t pulse_requested;          /* bytes the server asked for */
 static int pulse_dead;
+static uint32_t pulse_sink_bytes;       /* the server's own buffer (configured) */
+/* audio_queued_pulse(): last answer to the latency query */
+static int pulse_lat_ok;                /* the server answers it */
+static int pulse_lat_have;
+static int pulse_lat_playing;
+static double pulse_lat_wall;           /* ms, when it came */
+static long long pulse_lat_bytes;       /* queued then, in bytes */
+static long long pulse_sent;            /* bytes sent since */
 static unsigned char pulse_rx[PULSE_RX_MAX];
 static size_t pulse_rx_len;
 
@@ -532,6 +682,12 @@ static void ts_be32(struct pulse_ts *t, uint32_t v) {
 static void ts_u32(struct pulse_ts *t, uint32_t v) { ts_byte(t, 'L'); ts_be32(t, v); }
 static void ts_u8(struct pulse_ts *t, unsigned v)  { ts_byte(t, 'B'); ts_byte(t, v); }
 static void ts_bool(struct pulse_ts *t, int v)     { ts_byte(t, v ? '1' : '0'); }
+
+static void ts_timeval(struct pulse_ts *t, uint32_t sec, uint32_t usec) {
+    ts_byte(t, 'T');
+    ts_be32(t, sec);
+    ts_be32(t, usec);
+}
 
 static void ts_str(struct pulse_ts *t, const char *s) {
     if (!s) {
@@ -577,6 +733,55 @@ static int pulse_rx_u32(size_t *pos, uint32_t *v) {
     *v = pulse_be32(pulse_rx + *pos + 1);
     *pos += 5;
     return 0;
+}
+
+/* Reply fields: a type byte, then big-endian data. */
+static const unsigned char *pulse_rx_take(size_t *pos, unsigned char type, size_t n) {
+    const unsigned char *p;
+
+    if (*pos + 1 + n > pulse_rx_len || pulse_rx[*pos] != type)
+        return NULL;
+    p = pulse_rx + *pos + 1;
+    *pos += 1 + n;
+    return p;
+}
+
+/* 'U' (usec), 'R' (u64) and 'r' (s64) all carry 8 bytes */
+static int pulse_rx_u64(size_t *pos, unsigned char type, uint64_t *v) {
+    const unsigned char *p = pulse_rx_take(pos, type, 8);
+
+    if (!p)
+        return -1;
+    *v = ((uint64_t)pulse_be32(p) << 32) | pulse_be32(p + 4);
+    return 0;
+}
+
+static int pulse_rx_bool(size_t *pos, int *v) {
+    if (*pos < pulse_rx_len && pulse_rx[*pos] == '1') {
+        *v = 1;
+    } else if (*pos < pulse_rx_len && pulse_rx[*pos] == '0') {
+        *v = 0;
+    } else {
+        return -1;
+    }
+    (*pos)++;
+    return 0;
+}
+
+/* skip a string: 't' text NUL, or 'N' for none */
+static int pulse_rx_skip_str(size_t *pos) {
+    if (*pos < pulse_rx_len && pulse_rx[*pos] == 'N') {
+        (*pos)++;
+        return 0;
+    }
+    if (*pos >= pulse_rx_len || pulse_rx[*pos] != 't')
+        return -1;
+    while (++*pos < pulse_rx_len)
+        if (pulse_rx[*pos] == 0) {
+            (*pos)++;
+            return 0;
+        }
+    return -1;
 }
 
 static int pulse_send_all(const void *data, size_t bytes) {
@@ -846,14 +1051,20 @@ static void pulse_reset(void) {
     pulse_requested = 0;
     pulse_dead = 0;
     pulse_tag = 0;
+    pulse_sink_bytes = 0;
+    pulse_lat_ok = 0;
+    pulse_lat_have = 0;
+    pulse_sent = 0;
 }
 
 static int audio_init_pulse(int rate, int channels) {
     unsigned char cookie[PULSE_COOKIE_LEN];
     struct pulse_ts t;
     size_t pos;
-    uint32_t v, index, missing, tlength;
-    int i;
+    uint32_t v, index, missing, tlength, minreq = PULSE_INVALID;
+    uint32_t maxlength, prebuf;
+    uint64_t sink_usec;
+    int i, early = 0;
 
     if (channels > 32)
         return -1;
@@ -892,6 +1103,18 @@ static int audio_init_pulse(int rate, int channels) {
         tlength = 1;
     tlength *= (uint32_t)channels * 2u;
 
+#if defined(AUDIO_PULSE_PERIOD_MS) && AUDIO_PULSE_PERIOD_MS > 0
+    /* "early requests": the server keeps only minreq itself and asks
+       for more whenever that much has played; tlength stays ours */
+    if (pulse_version >= 14) {
+        early = 1;
+        minreq = (uint32_t)((uint64_t)rate * AUDIO_PULSE_PERIOD_MS / 1000);
+        if (minreq == 0)
+            minreq = 1;
+        minreq *= (uint32_t)channels * 2u;
+    }
+#endif
+
     ts_command(&t, PULSE_CMD_CREATE_PLAYBACK);
     ts_byte(&t, 'a');                           /* sample spec */
     ts_byte(&t, PULSE_SAMPLE_S16LE);
@@ -913,7 +1136,7 @@ static int audio_init_pulse(int rate, int channels) {
     ts_bool(&t, 0);                             /* corked */
     ts_u32(&t, tlength);                        /* tlength */
     ts_u32(&t, PULSE_INVALID);                  /* prebuf */
-    ts_u32(&t, PULSE_INVALID);                  /* minreq */
+    ts_u32(&t, minreq);                         /* minreq */
     ts_u32(&t, 0);                              /* sync id */
     ts_byte(&t, 'v');                           /* volume */
     ts_byte(&t, (unsigned)channels);
@@ -922,11 +1145,11 @@ static int audio_init_pulse(int rate, int channels) {
     for (i = 0; i < 7; i++)                     /* v12: no_remap .. variable_rate */
         ts_bool(&t, 0);
     ts_bool(&t, 0);                             /* v13: start muted */
-    ts_bool(&t, 1);                             /* adjust latency */
+    ts_bool(&t, !early);                        /* adjust latency */
     ts_proplist1(&t, "media.name", "playback");
     if (pulse_version >= 14) {
         ts_bool(&t, 0);                         /* volume set */
-        ts_bool(&t, 0);                         /* early requests */
+        ts_bool(&t, early);                     /* early requests */
     }
     if (pulse_version >= 15) {
         ts_bool(&t, 0);                         /* muted set */
@@ -948,6 +1171,33 @@ static int audio_init_pulse(int rate, int channels) {
         goto fail;
     }
     pulse_requested = missing;
+
+    /* What the server granted. Not needed for playing, so a reply
+       that parses differently only loses audio_fragment_frames(). */
+    tlength = minreq = 0;
+    if (pulse_rx_u32(&pos, &maxlength) == 0 &&
+        pulse_rx_u32(&pos, &tlength) == 0 &&
+        pulse_rx_u32(&pos, &prebuf) == 0 &&
+        pulse_rx_u32(&pos, &minreq) == 0 &&
+        pulse_rx_take(&pos, 'a', 6) &&                  /* sample spec */
+        pos + 2 <= pulse_rx_len && pulse_rx[pos] == 'm' &&
+        pulse_rx_take(&pos, 'm', 1u + pulse_rx[pos + 1]) &&  /* channel map */
+        pulse_rx_u32(&pos, &v) == 0 &&                  /* sink index */
+        pulse_rx_skip_str(&pos) == 0 &&                 /* sink name */
+        pulse_rx_bool(&pos, &i) == 0 &&                 /* suspended */
+        pulse_rx_u64(&pos, 'U', &sink_usec) == 0) {     /* sink latency */
+        uint64_t b = sink_usec * (uint64_t)rate / 1000000u;
+        pulse_sink_bytes = (uint32_t)(b * (uint64_t)channels * 2u);
+    }
+    pulse_lat_ok = 1;
+#if defined(AUDIO_DEBUG) || defined(DEBUG_TIMING)
+    fprintf(stderr, "DEBUG_TIMING: Pulse stream buffer %.1f ms (asked %d ms), "
+            "server buffer %.1f ms, requests every %.1f ms%s\n",
+            tlength * 1000.0 / ((double)rate * channels * 2), AUDIO_PULSE_LATENCY_MS,
+            pulse_sink_bytes * 1000.0 / ((double)rate * channels * 2),
+            minreq * 1000.0 / ((double)rate * channels * 2),
+            early ? " (early requests)" : "");
+#endif
 
     audio_rate = rate;
     audio_channels = channels;
@@ -1003,9 +1253,95 @@ static int audio_write_pulse(const int16_t *pcm, int frames) {
         }
         p += n;
         bytes -= n;
+        pulse_sent += (long long)n;
         pulse_requested = n < pulse_requested ? pulse_requested - n : 0;
     }
     return 0;
+}
+
+#ifndef CLOCK_MONOTONIC         /* old uclibc */
+#define CLOCK_MONOTONIC CLOCK_REALTIME
+#endif
+
+static double pulse_now_ms(void) {
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+/*
+ * Ask the server how much of ours it has not played yet: what is in
+ * the device and its own buffers (a time) plus what waits in our
+ * stream (write index - read index, bytes). libpulse asks the same.
+ */
+static int pulse_query_latency(void) {
+    struct pulse_ts t;
+    struct timespec rt;
+    size_t pos, frame = (size_t)audio_channels * 2u;
+    uint64_t sink_usec, source_usec, w, r;
+    int playing;
+    long long q;
+
+    clock_gettime(CLOCK_REALTIME, &rt);
+    ts_command(&t, PULSE_CMD_GET_PLAYBACK_LATENCY);
+    ts_u32(&t, pulse_channel);
+    ts_timeval(&t, (uint32_t)rt.tv_sec, (uint32_t)(rt.tv_nsec / 1000));
+    if (pulse_request(&t, &pos) < 0 ||
+        pulse_rx_u64(&pos, 'U', &sink_usec) < 0 ||
+        pulse_rx_u64(&pos, 'U', &source_usec) < 0 ||
+        pulse_rx_bool(&pos, &playing) < 0 ||
+        !pulse_rx_take(&pos, 'T', 8) ||                 /* our time */
+        !pulse_rx_take(&pos, 'T', 8) ||                 /* server time */
+        pulse_rx_u64(&pos, 'r', &w) < 0 ||
+        pulse_rx_u64(&pos, 'r', &r) < 0)
+        return -1;
+
+    q = (long long)(sink_usec * (uint64_t)audio_rate / 1000000u) * (long long)frame;
+    if ((int64_t)(w - r) > 0)
+        q += (long long)(int64_t)(w - r);
+    pulse_lat_bytes = q;
+    pulse_lat_playing = playing;
+    pulse_lat_wall = pulse_now_ms();
+    pulse_lat_have = 1;
+    pulse_sent = 0;
+    return 0;
+}
+
+/*
+ * A query is a round trip, so ask at most every PULSE_LATENCY_POLL_MS
+ * and count from the last answer in between.
+ */
+static int audio_queued_pulse(void) {
+    long long frame, q;
+    double now;
+
+    if (pulse_fd < 0 || pulse_dead || !pulse_lat_ok || audio_channels <= 0)
+        return -1;
+
+    now = pulse_now_ms();
+    if (!pulse_lat_have || now - pulse_lat_wall >= PULSE_LATENCY_POLL_MS) {
+        if (pulse_query_latency() < 0) {
+            if (pulse_fd >= 0 && !pulse_dead)
+                fprintf(stderr, "Pulse: no latency report; the output delay is unknown\n");
+            pulse_lat_ok = 0;
+            return -1;
+        }
+        now = pulse_lat_wall;
+    }
+
+    frame = audio_channels * 2LL;
+    q = (pulse_lat_bytes + pulse_sent) / frame;
+    if (pulse_lat_playing)
+        q -= (long long)((now - pulse_lat_wall) * audio_rate / 1000.0);
+    if (q < 0)
+        q = 0;
+    return q > 0x7fffffffLL ? 0x7fffffff : (int)q;
+}
+
+/* the part the server keeps itself; see audio_fragment_frames() */
+static int audio_fragment_pulse(void) {
+    return (int)(pulse_sink_bytes / (uint32_t)(audio_channels * 2));
 }
 
 static void audio_close_pulse(int drain) {

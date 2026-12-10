@@ -29,8 +29,14 @@ LINK     ?= ln -sf
 VERSION  ?= 1.0.0
 PLATFORM ?= $(shell uname -m)-linux
 
+# Pulse/PipeWire buffer: 120 ms, the server taking 20 ms at a time (as
+# midiero). The 50 ms default is too tight for midiplay, which renders
+# 93 ms blocks: dense passages, or a busy or slow machine, ran the
+# server dry and the sound stuttered.
+PULSE    ?= -DAUDIO_PULSE_LATENCY_MS=120 -DAUDIO_PULSE_PERIOD_MS=20
+
 # gnu99: pcm.c (TinyALSA) needs struct timespec from the GNU headers
-ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) -I.
+ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) $(PULSE) -I.
 
 AUDIO_SRC = audio/audio.c audio/pcm.c
 AUDIO_DEP = $(AUDIO_SRC) audio/audio.h audio/pcm.h audio/asound.h audio/asoundlib.h
