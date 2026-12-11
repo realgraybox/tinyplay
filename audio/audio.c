@@ -31,7 +31,6 @@
 #include <string.h>
 #include <unistd.h>
 #if defined(AUDIO_HAVE_OSS) || defined(AUDIO_HAVE_TINYALSA)
-	#include <dirent.h>
 	#include <stdlib.h>
 #endif
 #ifdef AUDIO_HAVE_OSS
@@ -258,6 +257,10 @@ void audio_drop(void) {
  *   3. every playback device that exists, in order
  * Card names (e.g. PCH) are looked up in /proc/asound.
  * The paths can be changed at compile time (e.g. for tests).
+ *
+ * Only small C library calls are used here (no sscanf, qsort or
+ * directory reading): in a static build those would bring in far more
+ * code than this whole section.
  */
 #ifndef AUDIO_ALSA_CONF
 #define AUDIO_ALSA_CONF   "/etc/asound.conf"
@@ -273,6 +276,8 @@ void audio_drop(void) {
 #endif
 
 #define DEV_MAX 32                  /* devices tried at most */
+#define DEV_CARDS 8                 /* cards looked for: 0..7 */
+#define DEV_DEVICES 32              /* devices looked for per card: 0..31 */
 #define DEV_PATH_MAX 256
 #define DEV_CONF_MAX 65536          /* configuration file size read */
 
@@ -289,13 +294,26 @@ static int dev_is_number(const char *s) {
     return 1;
 }
 
+/* A string of digits (dev_is_number) to int; large values give 9999. */
+static int dev_number(const char *s) {
+    int v = 0;
+
+    for (; *s >= '0' && *s <= '9'; s++)
+        v = v < 1000 ? v * 10 + (*s - '0') : 9999;
+    return v;
+}
+
+static int dev_exists(const char *path) {
+    return access(path, F_OK) == 0;
+}
+
 /* A card number, or a card name (/proc/asound/NAME -> cardN); -1 if not. */
 static int dev_card_number(const char *s) {
     char path[DEV_PATH_MAX], link[64];
     ssize_t n;
 
     if (dev_is_number(s))
-        return atoi(s) < 32 ? atoi(s) : -1;
+        return dev_number(s) < 32 ? dev_number(s) : -1;
     if (!*s || strchr(s, '/') || strlen(s) > 64)
         return -1;
     snprintf(path, sizeof(path), "%s/%s", AUDIO_PROC_ASOUND, s);
@@ -303,7 +321,7 @@ static int dev_card_number(const char *s) {
     if (n <= 4 || strncmp(link, "card", 4) != 0)
         return -1;
     link[n] = '\0';
-    return dev_is_number(link + 4) ? atoi(link + 4) : -1;
+    return dev_is_number(link + 4) && dev_number(link + 4) < 32 ? dev_number(link + 4) : -1;
 }
 
 /* "hw:1", "hw:1,0", "plughw:CARD=PCH,DEV=0", "hw:PCH" -> card, device */
@@ -330,7 +348,7 @@ static void dev_parse_hw(const char *s, int *card, int *device) {
         } else {
             const char *d = strncmp(item, "DEV=", 4) == 0 ? item + 4 : item;
             if (dev_is_number(d))
-                *device = atoi(d);
+                *device = dev_number(d);
         }
         p += n;
         if (*p == ',')
@@ -416,7 +434,7 @@ static void dev_read_conf(const char *path, int *card, int *device) {
             }
         } else if (strcmp(tok, "defaults.pcm.device") == 0) {
             if (dev_value(&p, tok, sizeof(tok)) && dev_is_number(tok))
-                *device = atoi(tok);
+                *device = dev_number(tok);
         } else if (strcmp(tok, "pcm.!default") == 0 ||
                    strcmp(tok, "pcm.default") == 0) {
             if (!dev_token(&p, tok, sizeof(tok)))
@@ -441,7 +459,7 @@ static void dev_read_conf(const char *path, int *card, int *device) {
                             c = dev_card_number(tok);
                     } else if (strcmp(tok, "device") == 0) {
                         if (dev_value(&p, tok, sizeof(tok)) && dev_is_number(tok))
-                            d = atoi(tok);
+                            d = dev_number(tok);
                     } else if (strncmp(tok, "hw:", 3) == 0 ||
                                strncmp(tok, "plughw:", 7) == 0) {
                         int hc = -1, hd = 0;
@@ -477,11 +495,9 @@ static void dev_alsa_default(int *card, int *device) {
         *device = 0;
 }
 
-static int dev_cmp(const void *a, const void *b) {
-    const struct dev_id *x = a, *y = b;
-    return x->card != y->card ? x->card - y->card : x->device - y->device;
-}
+#endif
 
+#ifdef AUDIO_HAVE_TINYALSA
 static int dev_add(struct dev_id *list, int n, int max, int card, int device) {
     int i;
 
@@ -494,20 +510,17 @@ static int dev_add(struct dev_id *list, int n, int max, int card, int device) {
     list[n].device = device;
     return n + 1;
 }
-#endif
 
-#ifdef AUDIO_HAVE_TINYALSA
 /* The cards and devices to try, best first. */
 static int tiny_candidates(struct dev_id *list, int max) {
-    struct dev_id found[DEV_MAX];
     const char *env = getenv("AUDIO_TINYALSA_CARD");
     const char *envdev = getenv("AUDIO_TINYALSA_DEVICE");
-    int n = 0, nf = 0, i, card, device;
-    DIR *dir;
+    char path[DEV_PATH_MAX];
+    int n = 0, card, device, c, d;
 
     if ((env && *env) || (envdev && *envdev)) {
         card = env && *env ? dev_card_number(env) : 0;
-        device = envdev && dev_is_number(envdev) ? atoi(envdev) : 0;
+        device = envdev && dev_is_number(envdev) ? dev_number(envdev) : 0;
         if (card < 0) {
             fprintf(stderr, "TinyALSA: AUDIO_TINYALSA_CARD=%s: no such card\n", env);
             return 0;
@@ -518,21 +531,13 @@ static int tiny_candidates(struct dev_id *list, int max) {
     dev_alsa_default(&card, &device);
     n = dev_add(list, n, max, card, device);
 
-    dir = opendir(AUDIO_SND_DIR);
-    if (dir) {
-        struct dirent *e;
-        while ((e = readdir(dir)) != NULL && nf < DEV_MAX) {
-            int c, d;
-            char p;
-            if (sscanf(e->d_name, "pcmC%dD%d%c", &c, &d, &p) == 3 && p == 'p' &&
-                e->d_name[strlen(e->d_name) - 1] == 'p')
-                nf = dev_add(found, nf, DEV_MAX, c, d);
+    /* the playback devices that exist, in order (pcmC<card>D<device>p) */
+    for (c = 0; c < DEV_CARDS; c++)
+        for (d = 0; d < DEV_DEVICES && n < max; d++) {
+            snprintf(path, sizeof(path), "%s/pcmC%dD%dp", AUDIO_SND_DIR, c, d);
+            if (dev_exists(path))
+                n = dev_add(list, n, max, c, d);
         }
-        closedir(dir);
-        qsort(found, (size_t)nf, sizeof(found[0]), dev_cmp);
-    }
-    for (i = 0; i < nf; i++)
-        n = dev_add(list, n, max, found[i].card, found[i].device);
     if (n == 0)
         n = dev_add(list, n, max, 0, 0);    /* nothing found: try the first */
     return n;
@@ -543,10 +548,9 @@ static int tiny_candidates(struct dev_id *list, int max) {
 /* Open the OSS device to use; its path in path. -1 after a message. */
 static int oss_open_device(char *path, size_t size) {
     const char *env = getenv("AUDIO_OSS_DEVICE");
-    struct dev_id found[DEV_MAX];
+    int cards[DEV_CARDS + 2];
     char first_err[DEV_PATH_MAX + 64] = "";
-    int card, device, nf = 0, i, fd;
-    DIR *dir;
+    int card, device, nc = 0, i, k, fd;
 
     if (env && *env) {
         snprintf(path, size, "%s", env);
@@ -556,40 +560,27 @@ static int oss_open_device(char *path, size_t size) {
         return fd;
     }
 
-    /* ALSA's OSS emulation: card 0 is /dev/dsp, card N is /dev/dspN */
+    /*
+     * ALSA's OSS emulation: card 0 is /dev/dsp, card N is /dev/dspN.
+     * The configured card first, then /dev/dsp, then the others.
+     */
     dev_alsa_default(&card, &device);
-    if (card > 0) {
-        found[nf].card = card;
-        found[nf++].device = 0;
-    }
-    found[nf].card = 0;
-    found[nf++].device = 0;
-
-    dir = opendir(AUDIO_DEV_DIR);
-    if (dir) {
-        struct dirent *e;
-        while ((e = readdir(dir)) != NULL && nf < DEV_MAX) {
-            if (strncmp(e->d_name, "dsp", 3) == 0 && dev_is_number(e->d_name + 3))
-                nf = dev_add(found, nf, DEV_MAX, atoi(e->d_name + 3), 0);
-        }
-        closedir(dir);
-        if (nf > 2)
-            qsort(found + (card > 0 ? 2 : 1), (size_t)(nf - (card > 0 ? 2 : 1)),
-                  sizeof(found[0]), dev_cmp);
+    if (card > 0 && card < DEV_CARDS)
+        cards[nc++] = card;
+    for (i = 0; i < DEV_CARDS; i++) {
+        for (k = 0; k < nc && cards[k] != i; k++)
+            ;
+        if (k == nc)
+            cards[nc++] = i;
     }
 
-    for (i = 0; i < nf; i++) {
-        int k, seen = 0;
-
-        for (k = 0; k < i; k++)
-            if (found[k].card == found[i].card)
-                seen = 1;
-        if (seen)
-            continue;
-        if (found[i].card == 0)
+    for (i = 0; i < nc; i++) {
+        if (cards[i] == 0)
             snprintf(path, size, "%s/dsp", AUDIO_DEV_DIR);
         else
-            snprintf(path, size, "%s/dsp%d", AUDIO_DEV_DIR, found[i].card);
+            snprintf(path, size, "%s/dsp%d", AUDIO_DEV_DIR, cards[i]);
+        if (cards[i] > 0 && !dev_exists(path))
+            continue;
         fd = open(path, O_WRONLY);
         if (fd >= 0)
             return fd;
