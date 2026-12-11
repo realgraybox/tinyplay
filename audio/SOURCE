@@ -1,3 +1,3 @@
 Copied from https://github.com/realgraybox/audio
-commit 9f13a0e6495d3ea9436640bb348961a596404f68
+commit 60491ec4c4f58777365a7427fb254539dba1e511
 (audio.c, audio.h, pcm.c, pcm.h, asoundlib.h, asound.h)
