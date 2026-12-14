@@ -43,6 +43,9 @@ int flacplay_main(int argc, char **argv);
 int midiplay_main(int argc, char **argv);
 int mp3play_main(int argc, char **argv);
 int oggplay_main(int argc, char **argv);
+#ifdef TINYPLAY_OPUS
+int opusplay_main(int argc, char **argv);
+#endif
 int wavplay_main(int argc, char **argv);
 
 static const struct player {
@@ -53,6 +56,9 @@ static const struct player {
     { "midiplay", midiplay_main },
     { "mp3play", mp3play_main },
     { "oggplay", oggplay_main },
+#ifdef TINYPLAY_OPUS
+    { "opusplay", opusplay_main },  /* make multi OPUS=1 */
+#endif
     { "wavplay", wavplay_main },
 };
 #define NPLAYERS (sizeof(players) / sizeof(players[0]))
@@ -124,9 +130,15 @@ static const char *sniff(const char *path, const char **why) {
 
         if (p + 7 <= n && memcmp(b + p, "\x01vorbis", 7) == 0)
             return "oggplay";
-        *why = p + 8 <= n && memcmp(b + p, "OpusHead", 8) == 0
-               ? "Ogg Opus is not supported"
-               : p + 5 <= n && memcmp(b + p, "\x7f" "FLAC", 5) == 0
+        if (p + 8 <= n && memcmp(b + p, "OpusHead", 8) == 0) {
+#ifdef TINYPLAY_OPUS
+            return "opusplay";
+#else
+            *why = "Ogg Opus: play it with opusplay (not built into tinyplay)";
+            return NULL;
+#endif
+        }
+        *why = p + 5 <= n && memcmp(b + p, "\x7f" "FLAC", 5) == 0
                ? "FLAC in Ogg is not supported"
                : "this Ogg codec is not supported";
         return NULL;
@@ -141,6 +153,9 @@ static const char *by_extension(const char *path) {
     static const struct { const char *ext, *player; } map[] = {
         { ".mp3", "mp3play" }, { ".mp2", "mp3play" }, { ".mp1", "mp3play" },
         { ".ogg", "oggplay" }, { ".oga", "oggplay" },
+#ifdef TINYPLAY_OPUS
+        { ".opus", "opusplay" },
+#endif
         { ".flac", "flacplay" },
         { ".mid", "midiplay" }, { ".midi", "midiplay" },
         { ".kar", "midiplay" }, { ".rmi", "midiplay" },

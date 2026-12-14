@@ -8,6 +8,9 @@
 #   make MIDI_FIT=-DMM_FIT_NONE   midiplay with mmidi's hand-made
 #                         instruments only (smaller; see mmidi's README)
 #   make multi            all players in one binary, tinyplay
+#                         (without opusplay: it would add 110 KB)
+#   make multi OPUS=1     tinyplay with opusplay too (make clean first
+#                         when switching)
 #   make install-multi    it, plus a link for each player name
 #                         (LINK="ln -f" for hard links)
 #   make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static
@@ -24,6 +27,7 @@ LDLIBS   ?= -lm
 PREFIX   ?= /usr/local
 FLAC_CRC ?=
 MIDI_FIT ?=
+OPUS     ?=
 BINDIR   ?= $(PREFIX)/bin
 LINK     ?= ln -sf
 VERSION  ?= 1.0.0
@@ -41,7 +45,9 @@ ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) $(PULSE) -I.
 AUDIO_SRC = audio/audio.c audio/pcm.c
 AUDIO_DEP = $(AUDIO_SRC) audio/audio.h audio/pcm.h audio/asound.h audio/asoundlib.h
 
-PLAYERS = flacplay midiplay mp3play oggplay wavplay
+PLAYERS = flacplay midiplay mp3play oggplay opusplay wavplay
+# the players in tinyplay
+MULTI_PLAYERS = flacplay midiplay mp3play oggplay wavplay $(if $(OPUS),opusplay)
 
 all: $(PLAYERS)
 
@@ -64,6 +70,19 @@ mp3play: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h $(AUDIO_DEP)
 oggplay: oggplay.c third_party/stb_vorbis.c $(AUDIO_DEP)
 	$(CC) $(ALL_CFLAGS) oggplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
 
+# libopus, decoder only, fixed point (no FPU needed), smallest variant
+OPUS_DIR = third_party/opus
+OPUS_SRC = $(wildcard $(OPUS_DIR)/celt/*.c $(OPUS_DIR)/silk/*.c \
+                      $(OPUS_DIR)/src/*.c)
+OPUS_HDR = $(wildcard $(OPUS_DIR)/include/*.h $(OPUS_DIR)/*/*.h \
+                      $(OPUS_DIR)/*/*/*.h)
+OPUS_DEF = -DOPUS_BUILD -DFIXED_POINT -DDISABLE_FLOAT_API -DVAR_ARRAYS \
+           -DSMALL_FOOTPRINT -I$(OPUS_DIR)/include -I$(OPUS_DIR)/celt \
+           -I$(OPUS_DIR)/silk
+
+opusplay: opusplay.c $(OPUS_SRC) $(OPUS_HDR) $(AUDIO_DEP)
+	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) opusplay.c $(OPUS_SRC) $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
+
 wavplay: wavplay.c $(AUDIO_DEP)
 	$(CC) $(ALL_CFLAGS) wavplay.c $(AUDIO_SRC) -o $@ $(LDFLAGS) $(LDLIBS)
 
@@ -71,7 +90,9 @@ wavplay: wavplay.c $(AUDIO_DEP)
 # tinyplay.c picks one. The objects go to multi/.
 M = multi
 MULTI_OBJ = $(M)/tinyplay.o $(M)/flacplay.o $(M)/midiplay.o $(M)/mp3play.o \
-            $(M)/oggplay.o $(M)/wavplay.o $(M)/mmidi.o $(M)/audio.o $(M)/pcm.o
+            $(M)/oggplay.o $(M)/wavplay.o $(M)/mmidi.o $(M)/audio.o $(M)/pcm.o \
+            $(if $(OPUS),$(M)/opusplay.o $(OPUS_OBJ))
+OPUS_OBJ = $(patsubst $(OPUS_DIR)/%.c,$(M)/opus/%.o,$(OPUS_SRC))
 
 multi: tinyplay
 
@@ -80,7 +101,7 @@ tinyplay: $(MULTI_OBJ)
 
 $(M)/tinyplay.o: tinyplay.c
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -c tinyplay.c -o $@
+	$(CC) $(ALL_CFLAGS) $(if $(OPUS),-DTINYPLAY_OPUS) -c tinyplay.c -o $@
 $(M)/flacplay.o: flacplay.c third_party/dr_flac.h audio/audio.h
 	@mkdir -p $(M)
 	$(CC) $(ALL_CFLAGS) $(FLAC_DEF) -Dmain=flacplay_main -c flacplay.c -o $@
@@ -93,6 +114,12 @@ $(M)/mp3play.o: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h audio/a
 $(M)/oggplay.o: oggplay.c third_party/stb_vorbis.c audio/audio.h
 	@mkdir -p $(M)
 	$(CC) $(ALL_CFLAGS) -Dmain=oggplay_main -c oggplay.c -o $@
+$(M)/opusplay.o: opusplay.c $(OPUS_HDR) audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) -Dmain=opusplay_main -c opusplay.c -o $@
+$(M)/opus/%.o: $(OPUS_DIR)/%.c $(OPUS_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) -c $< -o $@
 $(M)/wavplay.o: wavplay.c audio/audio.h
 	@mkdir -p $(M)
 	$(CC) $(ALL_CFLAGS) -Dmain=wavplay_main -c wavplay.c -o $@
@@ -115,7 +142,7 @@ install-multi: multi
 	mkdir -p $(DESTDIR)$(BINDIR)
 	cp tinyplay tinyplay.sh $(DESTDIR)$(BINDIR)/
 	chmod 755 $(DESTDIR)$(BINDIR)/tinyplay.sh
-	cd $(DESTDIR)$(BINDIR) && for p in $(PLAYERS); do \
+	cd $(DESTDIR)$(BINDIR) && for p in $(MULTI_PLAYERS); do \
 	    rm -f $$p && $(LINK) tinyplay $$p; done
 
 DIST = tinyplay-$(VERSION)-$(PLATFORM)
