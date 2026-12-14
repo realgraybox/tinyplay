@@ -9,7 +9,8 @@ aplay ...).
                 built in, no soundfont needed
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
     oggplay     Ogg Vorbis, via stb_vorbis
-    wavplay     WAV (uncompressed PCM, 8/16 bit, mono/stereo)
+    wavplay     WAV, mono/stereo: PCM 8/16/24/32 bit, float, A-law,
+                u-law, Microsoft ADPCM, IMA ADPCM
     tinyplay.sh plays any of these with the best player found
     tinyplay    optional: all five players in one binary
 
@@ -73,10 +74,11 @@ tinyplay picks the player by
 
 For the last it reads the file's first bytes: FLAC, MP3 (also after an
 ID3 tag, and Layer I/II/III frames without one), Ogg Vorbis, MIDI and
-RMID, WAV. Ogg Opus and FLAC in Ogg are refused with a message. Only
-when the bytes don't tell does the extension decide. All options are
-the player's: tinyplay -r -1 song.ogg. Reading stdin needs the player
-named: tinyplay mp3play - < song.mp3.
+RMID, WAV (MP3 inside WAV goes to mp3play). Ogg Opus and FLAC in Ogg
+are refused with a message. Only when the bytes don't tell does the
+extension decide. All options are the player's: tinyplay -r -1
+song.ogg. Reading stdin needs the player named: tinyplay mp3play - <
+song.mp3.
 
 BACKENDS defaults to all three: -DAUDIO_HAVE_PULSE -DAUDIO_HAVE_OSS
 -DAUDIO_HAVE_TINYALSA. With more than one, the sound server is tried
