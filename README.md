@@ -21,7 +21,7 @@ the desktop sound server (PulseAudio or PipeWire) when one runs, so it
 plays alongside other programs; otherwise straight to the device
 through OSS or TinyALSA. No libraries are linked: the players build as
 small static binaries (32-bit uClibc: wavplay 50 KB, mp3play 74 KB,
-oggplay 84 KB, flacplay 102 KB, about 13 KB more built with frame
+oggplay 84 KB, flacplay 102 KB, or 119 KB built with frame
 checksums, midiplay 129 KB, or 78 KB with MIDI_FIT=-DMM_FIT_NONE,
 opusplay 144 KB).
 
