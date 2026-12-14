@@ -9,12 +9,14 @@ aplay ...).
                 built in, no soundfont needed
     mp3play     MP3 (MPEG 1/2/2.5 layer I, II, III), via minimp3
     oggplay     Ogg Vorbis, via stb_vorbis
+    opusplay    Ogg Opus (.opus), via libopus (decoder only)
     wavplay     WAV, mono/stereo: PCM 8/16/24/32 bit, float, A-law,
                 u-law, Microsoft ADPCM, IMA ADPCM
     tinyplay.sh plays any of these with the best player found
-    tinyplay    optional: all five players in one binary
+    tinyplay    optional: the players in one binary (opusplay only
+                when asked for)
 
-Each player is one C file. Output goes to the desktop sound server
+Each player is one C file (plus libopus for opusplay). Output goes to the desktop sound server
 (PulseAudio or PipeWire) when one runs, so it plays alongside other
 programs; otherwise straight to the device through OSS or TinyALSA.
 No libraries are linked: the players build as small static binaries
@@ -22,8 +24,11 @@ No libraries are linked: the players build as small static binaries
 flacplay 100 KB, or 113 KB built with frame checksums, midiplay
 127 KB, or 75 KB with MIDI_FIT=-DMM_FIT_NONE).
 
-flacplay is the largest: dr_flac works in 64-bit integers, which take
-several instructions each on 32-bit CPUs.
+flacplay is the largest of those: dr_flac works in 64-bit integers,
+which take several instructions each on 32-bit CPUs. opusplay is
+larger still: Opus decoding takes about 110 KB of code, against
+30-50 KB for MP3, Vorbis or FLAC. It is built in fixed point, so it
+needs no FPU.
 
 ## Build
 
@@ -37,6 +42,7 @@ Options:
     make FLAC_CRC=1                     # flacplay checks frame checksums
     make MIDI_FIT=-DMM_FIT_NONE         # midiplay: hand-made instruments
                                         # only (smaller)
+    make multi OPUS=1                   # tinyplay with opusplay inside
 
 ## Release archives
 
@@ -45,7 +51,7 @@ Options:
     make dist VERSION=1.0.0 PLATFORM=x86_64-linux-glibc \
               LDFLAGS="-s -Wl,--gc-sections"        # dynamic
 
-Each makes tinyplay-VERSION-PLATFORM.tar.gz (all five players, tinyplay,
+Each makes tinyplay-VERSION-PLATFORM.tar.gz (all six players, tinyplay,
 tinyplay.sh, README.md, LICENSE, THIRD-PARTY-NOTICES) and its .sha256.
 A dynamic build needs at least the glibc of the machine it is built
 on; see which with
@@ -53,13 +59,16 @@ objdump -T tinyplay | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
 
 ## One binary (optional)
 
-    make multi                          # tinyplay: all five players
+    make multi                          # tinyplay: all but opusplay
+    make multi OPUS=1                   # tinyplay: all six (make clean
+                                        # first when switching)
     make install-multi PREFIX=/usr/local
     make install-multi LINK="ln -f"     # hard links instead of symlinks
 
 Each player in its own static binary carries its own copy of the C
-library code it uses and of audio.c. tinyplay holds all five players
-with one copy of those. 32-bit uClibc: tinyplay 253 KB, the five
+library code it uses and of audio.c. tinyplay holds the players with
+one copy of those. opusplay is left out unless OPUS=1: it would add
+about 110 KB, as much as the other five players' decoders together. 32-bit uClibc: tinyplay 253 KB, the five
 separate players 416 KB together; with MIDI_FIT=-DMM_FIT_NONE 200 KB
 against 365 KB (glibc: 1 MB instead of 3.9 MB). install-multi
 installs tinyplay and tinyplay.sh, with a link for each player name.
@@ -74,8 +83,9 @@ tinyplay picks the player by
 
 For the last it reads the file's first bytes: FLAC, MP3 (also after an
 ID3 tag, and Layer I/II/III frames without one), Ogg Vorbis, MIDI and
-RMID, WAV (MP3 inside WAV goes to mp3play). Ogg Opus and FLAC in Ogg
-are refused with a message. Only when the bytes don't tell does the
+RMID, WAV (MP3 inside WAV goes to mp3play), Ogg Opus (with OPUS=1;
+otherwise a message points to opusplay). FLAC in Ogg is refused with a
+message. Only when the bytes don't tell does the
 extension decide. All options are the player's: tinyplay -r -1
 song.ogg. Reading stdin needs the player named: tinyplay mp3play - <
 song.mp3.
@@ -98,6 +108,8 @@ default). Less can make midiplay stutter in dense passages.
     mp3play -p [-q] [-r N] file.mp3 > out.raw
     oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
     oggplay -p [-q] [-r N] file.ogg > out.raw
+    opusplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.opus|-
+    opusplay -p [-q] [-r N] file.opus > out.raw
     wavplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.wav|-
     tinyplay.sh [-r N] file
 
@@ -121,6 +133,18 @@ libvorbis) but plays only the first stream of a chained file (several
 streams in one file, as saved from internet radio) and no files from
 encoders before 2004 (floor 0). tinyplay.sh tries SoX and ogg123
 first, which play those.
+
+opusplay plays at 48 kHz, as Opus always decodes; where the device
+can't run at it, the backend resamples. Mono and stereo play as they
+are, 3 to 8 channels (5.1, 7.1 ...) are mixed down to stereo. The
+encoder's start-up samples and the end padding are trimmed, so repeats
+are gapless, and the volume gain in the file's header is applied.
+Chained files (several streams in one) play through; other streams in
+the file, such as video, are skipped. The file is read into memory
+first, so -r works from a pipe too. A file cut short plays up to the
+cut. libopus is upstream's decoder, unchanged (release v1.6.1), built
+in fixed point with its small-footprint option; tinyplay.sh also
+sends Opus inside .ogg files to it.
 
 flacplay plays any bit depth as 16 bit and any rate as it is: where
 the device can't run at it, the backend resamples (e.g. 96 kHz files
@@ -158,7 +182,12 @@ against ffmpeg's Vorbis decoder: same length and within rounding (PSNR
 above 96 dB), mono to 5.1, tones, noise and sweeps. FLAC is lossless,
 so flacplay was checked against the audio the files were made from:
 identical, sample for sample, at 16 and 24 bit (top 16 bits), mono to
-5.1, with ID3 tags and cover art, and from a pipe.
+5.1, with ID3 tags and cover art, and from a pipe. opusplay's output
+is identical to libopus's own fixed-point decoder (upstream's
+opus_decode), mono to 5.1, speech (SILK), music (CELT), hybrid,
+2.5 to 120 ms frames, chained and with a video stream alongside; it
+is within rounding of ffmpeg's float decoder (PSNR 82-96 dB) at exactly
+the same length.
 
 Damaged files: all three players decoded thousands of damaged copies
 of their test files (bytes changed; files cut short; bytes dropped or
@@ -166,6 +195,8 @@ inserted), each with the normal build and with AddressSanitizer and
 UBSan: no crashes, hangs or memory errors (mp3play and oggplay 5200
 files each, flacplay 2800). For flacplay this found signed overflow
 in dr_flac on damaged data, hence -fwrapv in its build rule.
+opusplay: 5000 damaged files (also played twice with -r 2), normal and
+with AddressSanitizer and UBSan: no crashes, hangs or memory errors.
 midiplay: 835 damaged MIDI files found no crashes or memory errors,
 but damaged time values that left hours of silence; mmidi now limits
 any silence between events (64 beats or 32 s). A new round of 555
@@ -173,7 +204,8 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
 
 ## Layout
 
-    flacplay.c midiplay.c mp3play.c oggplay.c wavplay.c tinyplay.c
+    flacplay.c midiplay.c mp3play.c oggplay.c opusplay.c wavplay.c
+    tinyplay.c
     tinyplay.sh Makefile
     audio/        copy of realgraybox/audio (commit 0d50636)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
@@ -184,15 +216,18 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
                   (commit 48e3a08), CC0: see LICENSE.minimp3
                   stb_vorbis.c from nothings/stb (commit 6b5799b),
                   MIT or public domain (license at the end of the file)
+                  opus/: libopus v1.6.1 from xiph/opus, decoder files
+                  only, BSD 3-clause: see opus/COPYING, opus/SOURCE
     tests/        test scripts
 
-To update audio/, mmidi, dr_flac, minimp3 or stb_vorbis, copy the files from those
-repositories and change the commit noted above.
+To update audio/, mmidi, dr_flac, minimp3 or stb_vorbis, copy the files
+from those repositories and change the commit noted above; for libopus
+see third_party/opus/SOURCE.
 
 ## License
 tinyplay (the players, tinyplay.c, tinyplay.sh) and audio/ are under
 the zlib-style license in LICENSE and the source file headers.
 THIRD-PARTY-NOTICES lists the other components with their licenses
 (TinyALSA BSD 3-clause, minimp3 CC0, stb_vorbis and dr_flac public
-domain or MIT, mmidi zlib, and uClibc's LGPL 2.1 for statically linked
-builds) and is part of every release archive.
+domain or MIT, mmidi zlib, libopus BSD 3-clause, and uClibc's LGPL 2.1
+for statically linked builds) and is part of every release archive.

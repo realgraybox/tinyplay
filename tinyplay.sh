@@ -10,13 +10,15 @@
 #
 # The player for each format is the first one found:
 #   .ogg                   play (SoX with Vorbis), ogg123, paplay, oggplay
+#                          (Opus inside: as .opus)
+#   .opus                  play (SoX with Opus), paplay, opusplay
 #   .mp3                   mpg123, play (SoX with mp3), mp3play
 #   .flac                  play (SoX with FLAC), paplay, flacplay
 #   .mid .midi .kar .rmi   timidity, adlmidiplay, midiplay
 #   .wav                   play (SoX), aplay, paplay, wavplay
 #   others (.au ...)       play (SoX), aplay, paplay
-# flacplay, midiplay, mp3play, oggplay and wavplay are the small static
-# players from tinyplay
+# flacplay, midiplay, mp3play, oggplay, opusplay and wavplay are the
+# small static players from tinyplay
 # (https://github.com/realgraybox/tinyplay), for machines that have
 # none of the others. oggplay can't play chained Ogg files (several
 # streams in one) or pre-2004 ones; SoX and ogg123 can.
@@ -78,8 +80,22 @@ sox_play() {
 # tinyplay players: -r N plays N times, gapless; -1 for ever
 tiny() { exec "$1" -q -r "$n" "$f"; }
 
+# Ogg Opus? Its first page holds only the 19+ byte header: at byte 28
+is_opus() {
+  [ "$(dd if="$f" bs=1 skip=28 count=8 2>/dev/null)" = OpusHead ]
+}
+
+opus() {
+  if have play && sox_reads opus; then sox_play; fi
+  if have paplay; then again paplay; fi
+  if have opusplay; then tiny opusplay; fi
+}
+
 case $(printf '%s' "$f" | tr 'A-Z' 'a-z') in
+  *.opus)
+    opus ;;
   *.ogg|*.oga)
+    if is_opus; then opus; fi
     if have play && sox_reads vorbis; then sox_play; fi
     if have ogg123; then
       if [ "$n" -lt 0 ]; then exec ogg123 -q --repeat "$f"; fi

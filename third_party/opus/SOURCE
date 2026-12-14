@@ -1,0 +1,19 @@
+Copied from https://github.com/xiph/opus
+release v1.6.1, commit 22244de5a79bd1d6d623c32e72bf1954b56235be
+
+Only the decoder: the .c files the linker pulls in for
+opus_multistream_decoder_create/decode/ctl/destroy, the headers they
+include, and the MIPS headers the compiler switches on by itself. No
+changes. The encoder, the float build, the deep-learning parts (dnn/)
+and the ARM/x86 assembly and intrinsics are left out.
+
+Built by the Makefile with
+  -DOPUS_BUILD -DFIXED_POINT -DDISABLE_FLOAT_API -DVAR_ARRAYS
+  -DSMALL_FOOTPRINT
+(fixed point: no FPU needed; SMALL_FOOTPRINT: upstream's smaller variant,
+same output).
+
+To update: copy the same files from the new release, build opusplay,
+and compare its output with the old one (and with ffmpeg) on a few
+files; a file the new release needs that is missing shows up as a link
+error.
