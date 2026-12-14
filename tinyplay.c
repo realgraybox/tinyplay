@@ -108,8 +108,12 @@ static const char *sniff(const char *path, const char **why) {
         return "flacplay";
     if (skip)
         return "mp3play";       /* a tag, and not FLAC behind it */
-    if (n >= 12 && memcmp(b, "RIFF", 4) == 0 && memcmp(b + 8, "WAVE", 4) == 0)
+    if (n >= 12 && memcmp(b, "RIFF", 4) == 0 && memcmp(b + 8, "WAVE", 4) == 0) {
+        /* MP3 inside WAV (format 0x0055), fmt chunk first: mp3play */
+        if (n >= 22 && memcmp(b + 12, "fmt ", 4) == 0 && b[20] == 0x55 && b[21] == 0)
+            return "mp3play";
         return "wavplay";
+    }
     if (n >= 12 && memcmp(b, "RIFF", 4) == 0 && memcmp(b + 8, "RMID", 4) == 0)
         return "midiplay";
     if (n >= 4 && memcmp(b, "MThd", 4) == 0)
