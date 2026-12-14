@@ -16,19 +16,20 @@ aplay ...).
     tinyplay    optional: the players in one binary (opusplay only
                 when asked for)
 
-Each player is one C file (plus libopus for opusplay). Output goes to the desktop sound server
-(PulseAudio or PipeWire) when one runs, so it plays alongside other
-programs; otherwise straight to the device through OSS or TinyALSA.
-No libraries are linked: the players build as small static binaries
-(32-bit uClibc: wavplay 42 KB, mp3play 67 KB, oggplay 80 KB,
-flacplay 100 KB, or 113 KB built with frame checksums, midiplay
-127 KB, or 75 KB with MIDI_FIT=-DMM_FIT_NONE).
+Each player is one C file (plus libopus for opusplay). Output goes to
+the desktop sound server (PulseAudio or PipeWire) when one runs, so it
+plays alongside other programs; otherwise straight to the device
+through OSS or TinyALSA. No libraries are linked: the players build as
+small static binaries (32-bit uClibc: wavplay 50 KB, mp3play 74 KB,
+oggplay 84 KB, flacplay 102 KB, about 13 KB more built with frame
+checksums, midiplay 129 KB, or 78 KB with MIDI_FIT=-DMM_FIT_NONE,
+opusplay 144 KB).
 
-flacplay is the largest of those: dr_flac works in 64-bit integers,
-which take several instructions each on 32-bit CPUs. opusplay is
-larger still: Opus decoding takes about 110 KB of code, against
-30-50 KB for MP3, Vorbis or FLAC. It is built in fixed point, so it
-needs no FPU.
+flacplay is large for its format: dr_flac works in 64-bit integers,
+which take several instructions each on 32-bit CPUs. opusplay is the
+largest: Opus decoding takes about 110 KB of code, against 30-50 KB
+for MP3, Vorbis or FLAC. It is built in fixed point, so it needs no
+FPU.
 
 ## Build
 
@@ -67,10 +68,11 @@ objdump -T tinyplay | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
 
 Each player in its own static binary carries its own copy of the C
 library code it uses and of audio.c. tinyplay holds the players with
-one copy of those. opusplay is left out unless OPUS=1: it would add
-about 110 KB, as much as the other five players' decoders together. 32-bit uClibc: tinyplay 253 KB, the five
-separate players 416 KB together; with MIDI_FIT=-DMM_FIT_NONE 200 KB
-against 365 KB (glibc: 1 MB instead of 3.9 MB). install-multi
+one copy of those. 32-bit uClibc: tinyplay 255 KB, the five separate
+players (all but opusplay) 438 KB together; with
+MIDI_FIT=-DMM_FIT_NONE 204 KB against 387 KB. opusplay is left out
+unless OPUS=1: it would add about 110 KB, more than tinyplay's MP3,
+Vorbis and FLAC decoders together. install-multi
 installs tinyplay and tinyplay.sh, with a link for each player name.
 The separate players stay the default; both build from the same
 sources.
