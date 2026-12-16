@@ -25,8 +25,8 @@
  * minimp3_ex skips ID3/APE tags and, from the LAME/Xing header, the
  * encoder's added silence at both ends, so repeats are gapless.
  *
- *   mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3
- *   mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw
+ *   mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3
+ *   mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw
  *
  *   -q      quiet: no messages from mp3play
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -35,6 +35,8 @@
  *   -v N    start volume in percent, 0-100 (default 100); while it
  *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
  *           (SIGURG: mute on/off)
+ *   -m      start muted
+ *   -t      report the position on stderr every 0.5 s
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Ctrl-C stops at once; a second Ctrl-C kills the program.
@@ -142,6 +144,8 @@ static int emit(struct out *o, const int16_t *pcm, int samples,
         memcpy(st, pcm, (size_t)samples * 2 * sizeof(*pcm));
     }
     vol_apply(st, (size_t)samples * 2);
+    if (o->to_stdout)
+        pos_written(samples, rate, 0);
 
     if (o->to_stdout) {
         if (rate != o->pipe_rate) {     /* new rate: start afresh */
@@ -170,7 +174,10 @@ static int emit(struct out *o, const int16_t *pcm, int samples,
         }
         o->rate = rate;
     }
-    return audio_write(st, samples);
+    if (audio_write(st, samples) < 0)
+        return -1;
+    pos_written(samples, rate, 1);
+    return 0;
 }
 
 static int parse_backend(const char *s, enum audio_backend *b) {
@@ -187,8 +194,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3\n"
-            "       mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw\n");
+            "usage: mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3\n"
+            "       mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw\n");
 }
 
 int main(int argc, char **argv) {
@@ -202,7 +209,9 @@ int main(int argc, char **argv) {
     o.backend = AUDIO_BACKEND_NONE;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
+        if (vol_flag(argv[i])) {
+            /* -m, -t: volume.h */
+        } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
                 usage();
                 return 2;
@@ -280,6 +289,8 @@ int main(int argc, char **argv) {
 
         if (pass > 0 && mp3dec_ex_seek(&dec, 0) != 0)
             break;
+        if (pass > 0)
+            pos_pass(0, 0);
         memset(&info, 0, sizeof(info));
         while (!stop) {
             mp3d_sample_t *pcm;

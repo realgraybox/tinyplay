@@ -104,17 +104,17 @@ default). Less can make midiplay stutter in dense passages.
 
 ## Use
 
-    flacplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.flac|-
-    flacplay -p [-q] [-r N] [-v N] file.flac > out.raw
-    midiplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mid|-
-    midiplay -p [-q] [-r N] [-v N] file.mid > out.raw
-    mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3
-    mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw
-    oggplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.ogg|-
-    oggplay -p [-q] [-r N] [-v N] file.ogg > out.raw
-    opusplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.opus|-
-    opusplay -p [-q] [-r N] [-v N] file.opus > out.raw
-    wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav|-
+    flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-
+    flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw
+    midiplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mid|-
+    midiplay -p [-q] [-r N] [-v N] [-m] [-t] file.mid > out.raw
+    mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3
+    mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw
+    oggplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.ogg|-
+    oggplay -p [-q] [-r N] [-v N] [-m] [-t] file.ogg > out.raw
+    opusplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.opus|-
+    opusplay -p [-q] [-r N] [-v N] [-m] [-t] file.opus > out.raw
+    wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav|-
     tinyplay.sh [-r N] file
     tinyplay-ui.sh [-v N] file...
     tinyctl.sh [-p PID] pause|resume|toggle|up|down|mute|stop|status
@@ -124,6 +124,8 @@ default). Less can make midiplay stutter in dense passages.
             (all but wavplay also take --loop N)
     -b B    use only this audio backend
     -v N    start volume in percent, 0-100 (default 100)
+    -m      start muted
+    -t      report the playing position on stderr every 0.5 s
     -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
 Ctrl-C stops at once; a second Ctrl-C kills the player.
@@ -202,7 +204,7 @@ b goes to the start of the file playing, or within its first 3 s to
 the file before, as most players do.
 
 It shows one status line (playing or paused, volume, muted) and
-carries the volume over from file to file. It uses the player for the
+carries the volume and the mute over from file to file. It uses the player for the
 file type (or tinyplay), never another program, and needs only stty
 and dd (busybox has both). Without a terminal it just plays the files.
 
@@ -224,6 +226,30 @@ player started in the foreground of a terminal shows as Stopped there
 when paused, and the shell's prompt comes back; tinyctl.sh resume (or
 fg) continues it. (tinyplay-ui.sh has no such quirk: it keeps the
 terminal.)
+
+## For front ends
+
+A front end runs one player per file and controls it with the signals
+above. -v and -m set the volume and mute it starts with. With -t the
+player reports what has been heard, every half second, from the start
+of the pass (-r starts each pass again at 0):
+
+    mp3play: time 12.5
+
+The position is what has been played out, less what the device still
+holds; on Pulse it runs about 0.1 s ahead. Volume changes are
+reported as
+
+    mp3play: volume 50%
+    mp3play: volume 50% (muted)
+
+(not with -q; the time lines come with -q too, as -t asks for them).
+These lines keep their form; other messages on stderr
+are for people and may change.
+
+Front ends: tinyplay-ui.sh (keys, in a terminal), tinyctl.sh (remote
+control from scripts), and tinyplayx, an X11 player of 166 KB static
+(https://github.com/realgraybox/tinyplayx).
 
 ## Tests
 

@@ -23,7 +23,7 @@
 /*
  * Tiny WAV player using audio.c.
  *
- *   wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav
+ *   wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav
  *   wavplay -b oss - < file.wav
  *
  *   -q      quiet: no messages from wavplay
@@ -33,6 +33,8 @@
  *   -v N    start volume in percent, 0-100 (default 100); while it
  *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
  *           (SIGURG: mute on/off)
+ *   -m      start muted
+ *   -t      report the position on stderr every 0.5 s
  *
  * Plays WAV, mono or stereo, any rate: PCM 8/16/24/32 bit, 32/64 bit
  * float, A-law, u-law, Microsoft ADPCM and IMA ADPCM (also inside
@@ -448,7 +450,7 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 }
 
 static void usage(void) {
-    fprintf(stderr, "usage: wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav|-\n");
+    fprintf(stderr, "usage: wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav|-\n");
 }
 
 int main(int argc, char **argv) {
@@ -465,7 +467,9 @@ int main(int argc, char **argv) {
     int unlimited, adpcm, quiet = 0, i, rc = 0;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
+        if (vol_flag(argv[i])) {
+            /* -m, -t: volume.h */
+        } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
                 usage();
                 return 2;
@@ -575,6 +579,7 @@ int main(int argc, char **argv) {
             clearerr(f);
             left = w.data_bytes;
             played = 0;
+            pos_pass(0, 0);
             continue;
         }
         if (!unlimited)
@@ -596,6 +601,8 @@ int main(int argc, char **argv) {
             if (audio_write(out, (int)n) < 0) {
                 fprintf(stderr, "wavplay: audio_write failed\n");
                 rc = 1;
+            } else {
+                pos_written((long)n, (int)w.rate, 1);
             }
             done += n;
         }

@@ -12,8 +12,8 @@
 #                 the file before
 #   q, Ctrl-C     quit
 #
-# -v N: the start volume in percent, 0-100. The volume carries over to
-# the next file; a mute ends with its file.
+# -v N: the start volume in percent, 0-100. The volume and the mute
+# carry over to the next file.
 #
 # Plays with the tinyplay players: the one for the file type if it is
 # installed (also as a link to tinyplay), else tinyplay itself. Needs
@@ -138,9 +138,9 @@ while [ $n -ge 1 ] && [ $n -le $# ] && [ $quit = 0 ]; do
   go=1
   started=$(date +%s)
   percent
-  muted=0
   paused=0
-  "$p" -q -v "$pct" "$f" &
+  if [ $muted = 1 ]; then m=-m; else m=; fi
+  "$p" -q -v "$pct" $m "$f" &
   pid=$!
   gain=$((pct * 32768 / 100))
   shown=0
