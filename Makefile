@@ -94,6 +94,7 @@ wavplay: wavplay.c $(AUDIO_DEP)
 M = multi
 MULTI_OBJ = $(M)/tinyplay.o $(M)/flacplay.o $(M)/midiplay.o $(M)/mp3play.o \
             $(M)/oggplay.o $(M)/wavplay.o $(M)/mmidi.o $(M)/audio.o $(M)/pcm.o \
+            $(M)/volume.o \
             $(if $(OPUS),$(M)/opusplay.o $(OPUS_OBJ))
 OPUS_OBJ = $(patsubst $(OPUS_DIR)/%.c,$(M)/opus/%.o,$(OPUS_SRC))
 
@@ -107,25 +108,29 @@ $(M)/tinyplay.o: tinyplay.c
 	$(CC) $(ALL_CFLAGS) $(if $(OPUS),-DTINYPLAY_OPUS) -c tinyplay.c -o $@
 $(M)/flacplay.o: flacplay.c third_party/dr_flac.h volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) $(FLAC_DEF) -Dmain=flacplay_main -c flacplay.c -o $@
+	$(CC) $(ALL_CFLAGS) $(FLAC_DEF) -DVOLUME_SHARED -Dmain=flacplay_main -c flacplay.c -o $@
 $(M)/midiplay.o: midiplay.c $(MMIDI)/mmidi.h volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -Dmain=midiplay_main -c midiplay.c -o $@
+	$(CC) $(ALL_CFLAGS) -DVOLUME_SHARED -Dmain=midiplay_main -c midiplay.c -o $@
 $(M)/mp3play.o: mp3play.c third_party/minimp3.h third_party/minimp3_ex.h volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -Dmain=mp3play_main -c mp3play.c -o $@
+	$(CC) $(ALL_CFLAGS) -DVOLUME_SHARED -Dmain=mp3play_main -c mp3play.c -o $@
 $(M)/oggplay.o: oggplay.c third_party/stb_vorbis.c volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -Dmain=oggplay_main -c oggplay.c -o $@
+	$(CC) $(ALL_CFLAGS) -DVOLUME_SHARED -Dmain=oggplay_main -c oggplay.c -o $@
 $(M)/opusplay.o: opusplay.c $(OPUS_HDR) volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) -Dmain=opusplay_main -c opusplay.c -o $@
+	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) -DVOLUME_SHARED -Dmain=opusplay_main -c opusplay.c -o $@
 $(M)/opus/%.o: $(OPUS_DIR)/%.c $(OPUS_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(ALL_CFLAGS) $(OPUS_DEF) -c $< -o $@
 $(M)/wavplay.o: wavplay.c volume.h audio/audio.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -Dmain=wavplay_main -c wavplay.c -o $@
+	$(CC) $(ALL_CFLAGS) -DVOLUME_SHARED -Dmain=wavplay_main -c wavplay.c -o $@
+# the players' volume.h code, once (they are built with -DVOLUME_SHARED)
+$(M)/volume.o: volume.c volume.h audio/audio.h
+	@mkdir -p $(M)
+	$(CC) $(ALL_CFLAGS) -c volume.c -o $@
 $(M)/mmidi.o: $(MMIDI)/mmidi.c $(MMIDI)/mmidi.h $(MMIDI)/gm_tables.h
 	@mkdir -p $(M)
 	$(CC) $(ALL_CFLAGS) -DMM_NO_OSS $(MIDI_FIT) -c $(MMIDI)/mmidi.c -o $@

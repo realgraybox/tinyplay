@@ -304,7 +304,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     tinyplay.sh tinyplay-ui.sh tinyctl.sh Makefile
     audio/        copy of realgraybox/audio (commit 0d50636)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit 3e5ced4), zlib
+                  realgraybox/mmidi v1 (commit 4a86532), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3

@@ -57,6 +57,33 @@
 # endif
 #endif
 
+/*
+ * In tinyplay (make multi) the players share one copy of all this, in
+ * volume.c, and see only the declarations (VOLUME_SHARED); the single
+ * players each have their own, static.
+ */
+#if defined(VOLUME_SHARED) && !defined(VOLUME_IMPL)
+
+extern double pos_skip_s;
+int  vol_option(const char *s);
+void vol_init(const char *name, int quiet);
+void vol_apply(int16_t *s, size_t n);
+void pos_pass(long frames_ahead, int rate);
+void pos_written(long frames, int rate, int to_device);
+int  vol_flag(const char *arg);
+int  pos_option(const char *arg);
+long pos_skip(int16_t *pcm, long frames, int channels, int rate);
+
+#else
+
+#ifdef VOLUME_IMPL
+# define VOL_FN                 /* volume.c: the one copy */
+#elif defined(__GNUC__)
+# define VOL_FN static __attribute__((unused))  /* a player may not need all */
+#else
+# define VOL_FN static
+#endif
+
 #define VOL_UNITY 32768         /* gain at 100% */
 #define VOL_MIN   130           /* about -48 dB: one step lower is silence */
 #define VOL_UP    46286         /* +3 dB, as a fraction of 32768 */
@@ -79,7 +106,7 @@ static void vol_signal(int sig) {
 }
 
 /* -v's argument: 0 on success, -1 if it is not 0 to 100. */
-static int vol_option(const char *s) {
+VOL_FN int vol_option(const char *s) {
     int n = 0;
 
     if (*s == '\0')
@@ -100,7 +127,7 @@ static int vol_option(const char *s) {
  * the middle of writing to the device or the sound server must not
  * look like an error there.
  */
-static void vol_init(const char *name, int quiet) {
+VOL_FN void vol_init(const char *name, int quiet) {
     struct sigaction sa;
 
     vol_name = name;
@@ -118,7 +145,7 @@ static void vol_init(const char *name, int quiet) {
 }
 
 /* n int16 samples (all channels), in place. */
-static void vol_apply(int16_t *s, size_t n) {
+VOL_FN void vol_apply(int16_t *s, size_t n) {
     sig_atomic_t ups = vol_ups, downs = vol_downs, mutes = vol_mutes;
     size_t i;
 
@@ -168,11 +195,11 @@ static int pos_on;
 static double pos_us;           /* written, all passes, in microseconds */
 static double pos_pass_us[2] = { 0, 0 };   /* where this pass and the one before began */
 static double pos_pass_off[2] = { 0, 0 };  /* and the file time they began at (-s) */
-static double pos_skip_s;       /* -s: seconds still to drop */
+VOL_FN double pos_skip_s;       /* -s: seconds still to drop */
 static long pos_last = -1;      /* the half second last reported */
 
 /* A new pass begins frames_ahead frames after what is written so far. */
-static void pos_pass(long frames_ahead, int rate) {
+VOL_FN void pos_pass(long frames_ahead, int rate) {
     pos_pass_us[1] = pos_pass_us[0];
     pos_pass_us[0] = pos_us + (rate > 0 ? frames_ahead * 1e6 / rate : 0);
     pos_pass_off[1] = pos_pass_off[0];
@@ -180,7 +207,7 @@ static void pos_pass(long frames_ahead, int rate) {
 }
 
 /* frames have been written at rate; to_device: not to a pipe (-p) */
-static void pos_written(long frames, int rate, int to_device) {
+VOL_FN void pos_written(long frames, int rate, int to_device) {
     double heard, start, off;
     long half;
     int q;
@@ -207,7 +234,7 @@ static void pos_written(long frames, int rate, int to_device) {
 }
 
 /* -m and -t; 1 if arg was one of them */
-static int vol_flag(const char *arg) {
+VOL_FN int vol_flag(const char *arg) {
     if (strcmp(arg, "-m") == 0)
         vol_muted = 1;
     else if (strcmp(arg, "-t") == 0)
@@ -218,7 +245,7 @@ static int vol_flag(const char *arg) {
 }
 
 /* -s's argument: seconds, m:ss or h:mm:ss, with a fraction. 0, or -1. */
-static int pos_option(const char *arg) {
+VOL_FN int pos_option(const char *arg) {
     double t = 0, part = 0, scale = 0;
     int digits = 0, fields = 1;
     const char *p;
@@ -255,7 +282,7 @@ static int pos_option(const char *arg) {
  * before the -s position and moves the rest to the front. The frames
  * left, 0 if all were dropped.
  */
-static long pos_skip(int16_t *pcm, long frames, int channels, int rate) {
+VOL_FN long pos_skip(int16_t *pcm, long frames, int channels, int rate) {
     long drop;
 
     if (pos_skip_s <= 0 || rate <= 0 || frames <= 0)
@@ -272,5 +299,7 @@ static long pos_skip(int16_t *pcm, long frames, int channels, int rate) {
     pos_skip_s = 0;
     return frames - drop;
 }
+
+#endif /* the code */
 
 #endif

@@ -74,6 +74,15 @@ void mm_set_loop(mm_synth *s, int on);
    last pass then ends with its tail */
 int mm_passes(const mm_synth *s);
 
+/* jump ahead by 'frames' without rendering them, e.g. to start partway into
+   the song: the events up to there are applied (tempo, programs,
+   controllers, pitch bend) but no note is played; notes that would still be
+   held at that point stay silent, the music resumes with the next note.
+   Sounding notes stop and the reverb is emptied. While looping it goes on
+   into the next pass (counted by mm_passes). Returns the frames skipped, less
+   if the song ended first (then mm_render returns 0) */
+long mm_skip(mm_synth *s, long frames);
+
 /* send a live MIDI channel message (no file needed) */
 void mm_midi(mm_synth *s, int status, int d1, int d2);
 

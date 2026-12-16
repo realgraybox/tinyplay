@@ -232,6 +232,13 @@ int main(int argc, char **argv) {
     /* gapless repeats: loop, and stop looping during the last pass */
     if (repeat != 1)
         mm_set_loop(synth, 1);
+    /* -s: mmidi jumps there without rendering (the events up to it are
+       applied; notes held at that point stay silent) */
+    if (pos_skip_s > 0) {
+        mm_skip(synth, (long)(pos_skip_s * RATE + 0.5));
+        pos_skip_s = 0;
+        passes_seen = mm_passes(synth);
+    }
 
     /*
      * sigaction without SA_RESTART, so a blocked write returns on Ctrl-C.
@@ -279,7 +286,6 @@ int main(int argc, char **argv) {
             }
         }
 
-        n = (int)pos_skip(pcm, n, 2, RATE);      /* -s: rendered, dropped */
         if (n > 0) {
             vol_apply(pcm, (size_t)n * 2);
             err = to_stdout ? write_all(STDOUT_FILENO, pcm, (size_t)n * 4)
