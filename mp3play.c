@@ -34,6 +34,7 @@
  *   -b B    use only this audio backend
  *   -v N    start volume in percent, 0-100 (default 100); while it
  *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
+ *           (SIGURG: mute on/off)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Ctrl-C stops at once; a second Ctrl-C kills the program.

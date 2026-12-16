@@ -1,13 +1,14 @@
 #!/bin/sh
 # tinyctl.sh - control the tinyplay players while they play
 #
-#   tinyctl.sh [-p PID] pause|resume|toggle|up|down|stop|status
+#   tinyctl.sh [-p PID] pause|resume|toggle|up|down|mute|stop|status
 #
 #   pause    pause playback (the player is stopped with SIGSTOP)
 #   resume   go on (SIGCONT)
 #   toggle   pause if playing, resume if paused
 #   up       3 dB louder, up to 100% (SIGUSR1)
 #   down     3 dB softer, then silent (SIGUSR2)
+#   mute     mute on/off; up or down also end it (SIGURG)
 #   stop     end playback (SIGTERM)
 #   status   list the players running: pid, name, playing or paused
 #
@@ -17,13 +18,14 @@
 # on that player only. Volume and pause work from any program, so a
 # front end (a script, GTK, Qt ...) can do the same with kill:
 #   kill -STOP PID   kill -CONT PID   kill -USR1 PID   kill -USR2 PID
+#   kill -URG PID
 #
 # A paused player keeps the sound device; another program that needs
 # the device to itself (ALSA hw: or OSS without a sound server) waits
 # or fails until it is resumed or stopped.
 
 usage() {
-  echo "usage: tinyctl.sh [-p PID] pause|resume|toggle|up|down|stop|status" >&2
+  echo "usage: tinyctl.sh [-p PID] pause|resume|toggle|up|down|mute|stop|status" >&2
   exit 2
 }
 
@@ -79,6 +81,7 @@ for p in $list; do
             else kill -STOP "$p"; fi ;;
     up)     kill -USR1 "$p" ;;
     down)   kill -USR2 "$p" ;;
+    mute)   kill -URG "$p" ;;
     # a paused player must go on to see the request to end
     stop)   kill -TERM "$p" && kill -CONT "$p" ;;
     status) read -r name 2>/dev/null < "/proc/$p/comm"

@@ -13,7 +13,8 @@ aplay ...).
     wavplay     WAV, mono/stereo: PCM 8/16/24/32 bit, float, A-law,
                 u-law, Microsoft ADPCM, IMA ADPCM
     tinyplay.sh plays any of these with the best player found
-    tinyctl.sh  pause, resume, louder, softer, stop while they play
+    tinyplay-ui.sh  plays files with keys: pause, volume, mute, next
+    tinyctl.sh  the same controls from another terminal or program
     tinyplay    optional: the players in one binary (opusplay only
                 when asked for)
 
@@ -115,7 +116,8 @@ default). Less can make midiplay stutter in dense passages.
     opusplay -p [-q] [-r N] [-v N] file.opus > out.raw
     wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav|-
     tinyplay.sh [-r N] file
-    tinyctl.sh [-p PID] pause|resume|toggle|up|down|stop|status
+    tinyplay-ui.sh [-v N] file...
+    tinyctl.sh [-p PID] pause|resume|toggle|up|down|mute|stop|status
 
     -q      no messages from the player
     -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -180,13 +182,28 @@ Every player takes signals while it plays:
 
     SIGUSR1   3 dB louder, up to 100%
     SIGUSR2   3 dB softer; one step below about -48 dB is silence
+    SIGURG    mute on/off (louder or softer also end it)
     SIGSTOP   pause; SIGCONT goes on
     SIGTERM   stop (as Ctrl-C)
 
 so anything that can send a signal can be the remote control: a
 script, a GTK or Qt front end, a key binding in the window manager.
-tinyctl.sh does it from the command line, for every player running or
-for one (-p PID):
+
+tinyplay-ui.sh plays files with keys to control them:
+
+    tinyplay-ui.sh -v 50 *.mp3
+
+    space, p    pause / go on        m          mute on/off
+    +, up       louder               n, right   next file
+    -, down     softer               q, Ctrl-C  quit
+
+It shows one status line (playing or paused, volume, muted) and
+carries the volume over from file to file. It uses the player for the
+file type (or tinyplay), never another program, and needs only stty
+and dd (busybox has both). Without a terminal it just plays the files.
+
+tinyctl.sh sends the same from another terminal or a program, to every
+player running or to one (-p PID):
 
     tinyctl.sh down             # softer
     tinyctl.sh toggle           # pause / go on
@@ -201,7 +218,8 @@ sound device, so a program that needs the device to itself (ALSA hw:
 or OSS without a sound server) waits until it goes on or stops. A
 player started in the foreground of a terminal shows as Stopped there
 when paused, and the shell's prompt comes back; tinyctl.sh resume (or
-fg) continues it.
+fg) continues it. (tinyplay-ui.sh has no such quirk: it keeps the
+terminal.)
 
 ## Tests
 
@@ -240,7 +258,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
 
     flacplay.c midiplay.c mp3play.c oggplay.c opusplay.c wavplay.c
     tinyplay.c volume.h
-    tinyplay.sh tinyctl.sh Makefile
+    tinyplay.sh tinyplay-ui.sh tinyctl.sh Makefile
     audio/        copy of realgraybox/audio (commit 0d50636)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
                   realgraybox/mmidi v1 (commit 3e5ced4), zlib

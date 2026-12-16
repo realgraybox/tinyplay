@@ -15,7 +15,8 @@
 #                         (LINK="ln -f" for hard links)
 #   make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static
 #                         release archive: all players, tinyplay,
-#                         tinyplay.sh, tinyctl.sh, README, licenses;
+#                         tinyplay.sh, tinyplay-ui.sh, tinyctl.sh,
+#                         README, licenses;
 #                         + .sha256
 #                         (dynamic build: also LDFLAGS="-s -Wl,--gc-sections")
 
@@ -46,6 +47,7 @@ ALL_CFLAGS = -std=gnu99 $(ARCH) $(CFLAGS) $(BACKENDS) $(PULSE) -I.
 AUDIO_SRC = audio/audio.c audio/pcm.c
 AUDIO_DEP = $(AUDIO_SRC) volume.h audio/audio.h audio/pcm.h audio/asound.h audio/asoundlib.h
 
+SCRIPTS = tinyplay.sh tinyplay-ui.sh tinyctl.sh
 PLAYERS = flacplay midiplay mp3play oggplay opusplay wavplay
 # the players in tinyplay
 MULTI_PLAYERS = flacplay midiplay mp3play oggplay wavplay $(if $(OPUS),opusplay)
@@ -136,13 +138,13 @@ $(M)/pcm.o: $(AUDIO_DEP)
 
 install: all
 	mkdir -p $(DESTDIR)$(BINDIR)
-	cp $(PLAYERS) tinyplay.sh tinyctl.sh $(DESTDIR)$(BINDIR)/
-	chmod 755 $(DESTDIR)$(BINDIR)/tinyplay.sh $(DESTDIR)$(BINDIR)/tinyctl.sh
+	cp $(PLAYERS) $(SCRIPTS) $(DESTDIR)$(BINDIR)/
+	cd $(DESTDIR)$(BINDIR) && chmod 755 $(SCRIPTS)
 
 install-multi: multi
 	mkdir -p $(DESTDIR)$(BINDIR)
-	cp tinyplay tinyplay.sh tinyctl.sh $(DESTDIR)$(BINDIR)/
-	chmod 755 $(DESTDIR)$(BINDIR)/tinyplay.sh $(DESTDIR)$(BINDIR)/tinyctl.sh
+	cp tinyplay $(SCRIPTS) $(DESTDIR)$(BINDIR)/
+	cd $(DESTDIR)$(BINDIR) && chmod 755 $(SCRIPTS)
 	cd $(DESTDIR)$(BINDIR) && for p in $(MULTI_PLAYERS); do \
 	    rm -f $$p && $(LINK) tinyplay $$p; done
 
@@ -152,8 +154,8 @@ DIST_DOCS = README.md LICENSE THIRD-PARTY-NOTICES
 dist: all multi
 	rm -rf $(DIST) $(DIST).tar.gz
 	mkdir $(DIST)
-	cp $(PLAYERS) tinyplay tinyplay.sh tinyctl.sh $(DIST_DOCS) $(DIST)/
-	chmod 755 $(DIST)/tinyplay.sh $(DIST)/tinyctl.sh
+	cp $(PLAYERS) tinyplay $(SCRIPTS) $(DIST_DOCS) $(DIST)/
+	cd $(DIST) && chmod 755 $(SCRIPTS)
 	tar -cf - $(DIST) | gzip -9 > $(DIST).tar.gz
 	sha256sum $(DIST).tar.gz > $(DIST).tar.gz.sha256
 	rm -rf $(DIST)

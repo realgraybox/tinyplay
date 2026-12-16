@@ -32,6 +32,7 @@
  *   -b B    use only this audio backend
  *   -v N    start volume in percent, 0-100 (default 100); while it
  *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
+ *           (SIGURG: mute on/off)
  *
  * Plays WAV, mono or stereo, any rate: PCM 8/16/24/32 bit, 32/64 bit
  * float, A-law, u-law, Microsoft ADPCM and IMA ADPCM (also inside
