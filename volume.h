@@ -27,6 +27,20 @@
 #include <stdio.h>
 #include <string.h>
 
+/*
+ * SA_RESTART is POSIX 2008; C libraries older than that (uClibc 0.9.27)
+ * hide it from programs asking for POSIX 2008. Its value on Linux:
+ */
+#ifndef SA_RESTART
+# if defined(__alpha__) || defined(__sparc__)
+#  define SA_RESTART 0x00000002
+# elif defined(__hppa__)
+#  define SA_RESTART 0x00000040
+# else
+#  define SA_RESTART 0x10000000
+# endif
+#endif
+
 #define VOL_UNITY 32768         /* gain at 100% */
 #define VOL_MIN   130           /* about -48 dB: one step lower is silence */
 #define VOL_UP    46286         /* +3 dB, as a fraction of 32768 */
