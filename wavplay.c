@@ -23,7 +23,7 @@
 /*
  * Tiny WAV player using audio.c.
  *
- *   wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav
+ *   wavplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.wav
  *   wavplay -b oss - < file.wav
  *
  *   -q      quiet: no messages from wavplay
@@ -35,6 +35,7 @@
  *           (SIGURG: mute on/off)
  *   -m      start muted
  *   -t      report the position on stderr every 0.5 s
+ *   -s POS  start at POS: seconds, m:ss or h:mm:ss (first pass only)
  *
  * Plays WAV, mono or stereo, any rate: PCM 8/16/24/32 bit, 32/64 bit
  * float, A-law, u-law, Microsoft ADPCM and IMA ADPCM (also inside
@@ -450,7 +451,7 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 }
 
 static void usage(void) {
-    fprintf(stderr, "usage: wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav|-\n");
+    fprintf(stderr, "usage: wavplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.wav|-\n");
 }
 
 int main(int argc, char **argv) {
@@ -471,6 +472,11 @@ int main(int argc, char **argv) {
             /* -m, -t: volume.h */
         } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            if (pos_option(argv[++i]) < 0) {
                 usage();
                 return 2;
             }
@@ -548,6 +554,25 @@ int main(int argc, char **argv) {
     unlimited = w.data_bytes == 0 || w.data_bytes == 0xFFFFFFFFu;
     left = w.data_bytes;
 
+    /* -s: jump in the file (not on a pipe: pos_skip() drops instead) */
+    if (pos_skip_s > 0 && data_pos >= 0) {
+        uint64_t to = (uint64_t)(pos_skip_s * w.rate + 0.5), bytes;
+
+        if (adpcm)              /* to the block; the rest is dropped */
+            to -= to % w.spb;
+        bytes = adpcm ? to / w.spb * w.block_align
+                      : to * w.channels * w.bytes;
+        if ((unlimited || bytes < w.data_bytes) && (!w.total || to < w.total) &&
+            fseek(f, data_pos + (long)bytes, SEEK_SET) == 0) {
+            if (!unlimited)
+                left -= (uint32_t)bytes;
+            played = (uint32_t)to;
+            pos_skip_s -= (double)to / w.rate;
+            if (pos_skip_s * w.rate < 0.5)
+                pos_skip_s = 0;
+        }
+    }
+
     while (!stop) {
         size_t want = unit, got, frames, k, done;
 
@@ -587,6 +612,9 @@ int main(int argc, char **argv) {
         if (w.total && frames > w.total - played)
             frames = w.total - played;
         played += (uint32_t)frames;
+        frames = (size_t)pos_skip(dec, (long)frames, (int)w.channels, (int)w.rate);
+        if (frames == 0)
+            continue;           /* -s: before the start position */
 
         /* to S16 stereo, BLOCK_FRAMES at a time */
         for (done = 0; done < frames && rc == 0; ) {

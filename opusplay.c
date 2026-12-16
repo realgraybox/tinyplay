@@ -24,8 +24,8 @@
  * Tiny Ogg Opus player: libopus (decoder only, fixed point) for
  * decoding, audio.c for output.
  *
- *   opusplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.opus|-
- *   opusplay -p [-q] [-r N] [-v N] [-m] [-t] file.opus > out.raw
+ *   opusplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.opus|-
+ *   opusplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.opus > out.raw
  *
  *   -q      quiet: no messages from opusplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -36,6 +36,7 @@
  *           (SIGURG: mute on/off)
  *   -m      start muted
  *   -t      report the position on stderr every 0.5 s
+ *   -s POS  start at POS: seconds, m:ss or h:mm:ss (first pass only)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Opus always decodes at 48000 Hz. Mono and stereo play as they are;
@@ -276,8 +277,8 @@ static unsigned char *read_all(FILE *f, size_t *len) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: opusplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.opus|-\n"
-            "       opusplay -p [-q] [-r N] [-v N] [-m] [-t] file.opus > out.raw\n");
+            "usage: opusplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.opus|-\n"
+            "       opusplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.opus > out.raw\n");
 }
 
 /*
@@ -318,6 +319,16 @@ static int packet_bad;              /* too large, or its start was lost */
 static uint32_t rd32(const unsigned char *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* a page's granule position (sample count); -1: none */
+static int64_t granule(const unsigned char *h) {
+    uint64_t u = 0;
+    int i;
+
+    for (i = 7; i >= 0; i--)
+        u = (u << 8) | h[6 + i];
+    return (int64_t)u;
 }
 
 /*
@@ -372,9 +383,7 @@ static int next_page(void) {
             packet_bad = 1;         /* its start was lost */
         }
         if ((h[5] & 4) && !cut) {   /* last page: it gives the length */
-            int64_t g = 0;
-            for (i = 7; i >= 0; i--)
-                g = (g << 8) | h[6 + i];
+            int64_t g = granule(h);
             limit = g < 0 ? 0 : g;
             stream_ended = 1;
         }
@@ -542,6 +551,61 @@ static long dec_read(int16_t *buf, int *channels) {
     }
 }
 
+/*
+ * -s: jump by the Ogg pages' sample counts (granule positions). Decoding
+ * starts after the last page that ends at least 80 ms before the
+ * target, as Opus needs that much to settle; pos_skip() drops the rest.
+ * Within the first link of a chained file only; past it, or near the
+ * start, pos_skip() alone does the work.
+ */
+#define PREROLL 3840            /* 80 ms at 48 kHz */
+
+static void dec_seek(void) {
+    int64_t target = preskip + (int64_t)(pos_skip_s * OPUS_RATE + 0.5);
+    int64_t best_g = -1;
+    size_t p = pos, best = 0;
+
+    while (p + 27 <= data_len) {
+        const unsigned char *h = data + p;
+        size_t len = 0;
+        int64_t g;
+        int i, n;
+
+        if (memcmp(h, "OggS", 4) != 0 || h[4] != 0)
+            break;
+        n = h[26];
+        if (p + 27 + (size_t)n > data_len)
+            break;
+        for (i = 0; i < n; i++)
+            len += h[27 + i];
+        if (p + 27 + (size_t)n + len > data_len)
+            break;
+        if (rd32(h + 14) == serial) {
+            g = granule(h);
+            if (g != -1) {      /* -1: no packet ends on this page */
+                if (g > target - PREROLL)
+                    break;
+                best = p + 27 + (size_t)n + len;
+                best_g = g;
+            }
+            if (h[5] & 4)
+                break;          /* the stream's last page */
+        } else if (h[5] & 2) {
+            break;              /* the next link begins */
+        }
+        p += 27 + (size_t)n + len;
+    }
+    if (!best || best_g < preskip)
+        return;
+    pos = best;
+    nseg = seg = 0;
+    part_len = 0;
+    packet_bad = 0;
+    header_done = 1;
+    decoded = best_g;
+    pos_skip_s = (double)(target - best_g) / OPUS_RATE;
+}
+
 static int dec_rewind(void) {
     return start(dec_path);
 }
@@ -571,6 +635,11 @@ int main(int argc, char **argv) {
             /* -m, -t: volume.h */
         } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            if (pos_option(argv[++i]) < 0) {
                 usage();
                 return 2;
             }
@@ -610,6 +679,8 @@ int main(int argc, char **argv) {
         dec_close();
         return 1;
     }
+    if (pos_skip_s > 0)
+        dec_seek();
     if (!quiet)
         dec_describe(path);
 
@@ -645,6 +716,9 @@ int main(int argc, char **argv) {
             continue;
         }
 
+        n = pos_skip(pcm, n, channels, OPUS_RATE);     /* -s */
+        if (n == 0)
+            continue;
         if (emit(&o, pcm, (int)n, channels, OPUS_RATE) < 0) {
             if (!stop) {
                 if (o.to_stdout || o.rate)

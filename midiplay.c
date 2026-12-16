@@ -24,8 +24,8 @@
  * Tiny MIDI player: realgraybox/mmidi (v1) synthesizes a General MIDI
  * sound set built in, with no soundfont file; audio.c for output.
  *
- *   midiplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mid|-
- *   midiplay -p [-q] [-r N] [-v N] [-m] [-t] file.mid > out.raw
+ *   midiplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mid|-
+ *   midiplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mid > out.raw
  *
  *   -q      quiet: no messages from midiplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -36,6 +36,7 @@
  *           (SIGURG: mute on/off)
  *   -m      start muted
  *   -t      report the position on stderr every 0.5 s
+ *   -s POS  start at POS: seconds, m:ss or h:mm:ss (first pass only)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Plays Standard MIDI Files, format 0, 1 and 2, and RIFF RMID (.rmi).
@@ -141,8 +142,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: midiplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mid|-\n"
-            "       midiplay -p [-q] [-r N] [-v N] [-m] [-t] file.mid > out.raw\n");
+            "usage: midiplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mid|-\n"
+            "       midiplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mid > out.raw\n");
 }
 
 int main(int argc, char **argv) {
@@ -161,6 +162,11 @@ int main(int argc, char **argv) {
             /* -m, -t: volume.h */
         } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            if (pos_option(argv[++i]) < 0) {
                 usage();
                 return 2;
             }
@@ -273,6 +279,7 @@ int main(int argc, char **argv) {
             }
         }
 
+        n = (int)pos_skip(pcm, n, 2, RATE);      /* -s: rendered, dropped */
         if (n > 0) {
             vol_apply(pcm, (size_t)n * 2);
             err = to_stdout ? write_all(STDOUT_FILENO, pcm, (size_t)n * 4)

@@ -8,6 +8,8 @@
  *   -t        report the position: "NAME: time 12.5" on stderr every
  *             half second of sound heard, from the start of the pass
  *             being heard (with -r each pass starts again at 0)
+ *   -s POS    start at POS: seconds (12.5), m:ss or h:mm:ss; only the
+ *             first pass, -r's others start at 0
  *   SIGUSR1   3 dB louder, up to 100%
  *   SIGUSR2   3 dB softer; below about -48 dB, silent
  *   SIGURG    mute on/off; louder or softer also ends the mute.
@@ -22,7 +24,11 @@
  * Each player includes this once and calls vol_option() for -v,
  * vol_init() after reading its options, vol_apply() on every block of
  * samples before it is output, pos_written() after it, and pos_pass()
- * where a new pass begins.
+ * where a new pass begins. For -s it jumps where its decoder can (and
+ * clears pos_skip_s, or leaves what is still to go), and runs every
+ * decoded block through pos_skip(), which drops audio until the start
+ * position is reached: the way for decoders that cannot jump, and for
+ * stdin.
  *
  * The position is what has been heard: the frames written less those
  * the device still holds (audio_queued_frames()). Pulse cannot tell
@@ -161,17 +167,21 @@ static void vol_apply(int16_t *s, size_t n) {
 static int pos_on;
 static double pos_us;           /* written, all passes, in microseconds */
 static double pos_pass_us[2] = { 0, 0 };   /* where this pass and the one before began */
+static double pos_pass_off[2] = { 0, 0 };  /* and the file time they began at (-s) */
+static double pos_skip_s;       /* -s: seconds still to drop */
 static long pos_last = -1;      /* the half second last reported */
 
 /* A new pass begins frames_ahead frames after what is written so far. */
 static void pos_pass(long frames_ahead, int rate) {
     pos_pass_us[1] = pos_pass_us[0];
     pos_pass_us[0] = pos_us + (rate > 0 ? frames_ahead * 1e6 / rate : 0);
+    pos_pass_off[1] = pos_pass_off[0];
+    pos_pass_off[0] = 0;
 }
 
 /* frames have been written at rate; to_device: not to a pipe (-p) */
 static void pos_written(long frames, int rate, int to_device) {
-    double heard, start;
+    double heard, start, off;
     long half;
     int q;
 
@@ -180,10 +190,16 @@ static void pos_written(long frames, int rate, int to_device) {
     pos_us += frames * 1e6 / rate;
     q = to_device ? audio_queued_frames() : 0;
     heard = pos_us - (q > 0 ? q * 1e6 / rate : 0);
-    start = heard >= pos_pass_us[0] ? pos_pass_us[0] : pos_pass_us[1];
+    if (heard >= pos_pass_us[0]) {
+        start = pos_pass_us[0];
+        off = pos_pass_off[0];
+    } else {
+        start = pos_pass_us[1];
+        off = pos_pass_off[1];
+    }
     if (heard < start)
         return;
-    half = (long)((heard - start) / 500000);
+    half = (long)((heard - start + off) / 500000);
     if (half != pos_last) {
         pos_last = half;
         fprintf(stderr, "%s: time %ld.%d\n", vol_name, half / 2, half % 2 ? 5 : 0);
@@ -199,6 +215,62 @@ static int vol_flag(const char *arg) {
     else
         return 0;
     return 1;
+}
+
+/* -s's argument: seconds, m:ss or h:mm:ss, with a fraction. 0, or -1. */
+static int pos_option(const char *arg) {
+    double t = 0, part = 0, scale = 0;
+    int digits = 0, fields = 1;
+    const char *p;
+
+    for (p = arg; *p; p++) {
+        if (*p >= '0' && *p <= '9') {
+            if (scale > 0) {
+                part += (*p - '0') * scale;
+                scale /= 10;
+            } else {
+                part = part * 10 + (*p - '0');
+            }
+            digits++;
+        } else if (*p == '.' && scale == 0 && digits) {
+            scale = 0.1;
+        } else if (*p == ':' && scale == 0 && digits && fields < 3) {
+            t = (t + part) * 60;
+            part = 0;
+            digits = 0;
+            fields++;
+        } else {
+            return -1;
+        }
+    }
+    if (!digits || t + part > 1e7)
+        return -1;
+    pos_skip_s = t + part;
+    pos_pass_off[0] = pos_skip_s * 1e6;
+    return 0;
+}
+
+/*
+ * frames of decoded audio (interleaved int16) at rate: drops what lies
+ * before the -s position and moves the rest to the front. The frames
+ * left, 0 if all were dropped.
+ */
+static long pos_skip(int16_t *pcm, long frames, int channels, int rate) {
+    long drop;
+
+    if (pos_skip_s <= 0 || rate <= 0 || frames <= 0)
+        return frames;
+    drop = (long)(pos_skip_s * rate + 0.5);
+    if (drop >= frames) {
+        pos_skip_s -= (double)frames / rate;
+        if (pos_skip_s * rate < 0.5)
+            pos_skip_s = 0;
+        return 0;
+    }
+    memmove(pcm, pcm + (size_t)drop * (size_t)channels,
+            (size_t)(frames - drop) * (size_t)channels * sizeof(*pcm));
+    pos_skip_s = 0;
+    return frames - drop;
 }
 
 #endif
