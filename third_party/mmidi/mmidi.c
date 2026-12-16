@@ -845,6 +845,42 @@ int mm_passes(const mm_synth *s) {
     return s->passes;
 }
 
+/* jump ahead: the events up to the new point are applied (tempo, programs,
+   controllers, pitch bend) but no note is played, the notes sounding stop
+   and the reverb is emptied; the output after it does not depend on the
+   size of the calls, as always */
+long mm_skip(mm_synth *s, long frames) {
+    if (!s->loaded || frames <= 0) return 0;
+    double from = s->now, target = s->now + frames;
+    memset(s->v, 0, sizeof s->v);
+#ifndef MM_NO_REVERB
+    rv_clear(&s->rv);
+#endif
+    s->npend = s->ppos = 0;
+    for (;;) {
+        while (s->cur < s->nev && s->next_t <= target) {
+            const Ev *e = &s->ev[s->cur++];
+            if (e->type == EV_NOTE_ON || e->type == EV_NOTE_OFF) {   /* only its time */
+                s->last_tick_t += ticks_to_samples(s, e->tick - s->last_tick);
+                s->last_tick = e->tick;
+            } else play_event(s, e);
+            set_next(s);
+        }
+        if (!s->loop || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
+        reset_chans(s);              /* looping: on into the next pass, as mm_render */
+        s->cur = 0; s->last_tick = 0; s->tempo = 500000;
+        s->passes++;
+        set_next(s);
+    }
+    s->now = target;
+    if (s->cur >= s->nev) {          /* past the end: nothing left to ring out */
+        long left = s->last_tick_t > from ? (long)(s->last_tick_t - from + 0.5) : 0;
+        s->ended = 1; s->quiet = s->rate * 2; s->tail = 0;
+        return left < frames ? left : frames;
+    }
+    return frames;
+}
+
 /* ---------- Standard MIDI File parser ---------- */
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 static uint16_t be16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }

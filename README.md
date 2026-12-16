@@ -259,10 +259,10 @@ How -s gets there: FLAC, MP3, Ogg Vorbis and WAV jump to the exact
 sample (FLAC by the file's seek table, which encoders write by default;
 without one dr_flac reads its way there frame by frame). Opus jumps by
 the Ogg pages and decodes the last 80 ms before the position, which
-Opus needs to settle. MIDI has no seek in mmidi, so midiplay renders
-up to the position and drops it: fast enough on a modern CPU (a few
-minutes in takes well under a second), slower on old ones. From stdin
-every player decodes up to the position.
+Opus needs to settle. MIDI jumps with mmidi's mm_skip(): the events
+up to the position are applied without rendering, so it is instant;
+notes held at that point stay silent until the next one begins. From
+stdin, the others decode up to the position.
 
 ## Tests
 
@@ -304,7 +304,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     tinyplay.sh tinyplay-ui.sh tinyctl.sh Makefile
     audio/        copy of realgraybox/audio (commit 0d50636)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
-                  realgraybox/mmidi v1 (commit 3e5ced4), zlib
+                  realgraybox/mmidi v1 (commit 4a86532), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),
                   public domain or MIT-0 (license at the end of the file)
                   minimp3.h, minimp3_ex.h from lieff/minimp3
