@@ -25,8 +25,8 @@
  * minimp3_ex skips ID3/APE tags and, from the LAME/Xing header, the
  * encoder's added silence at both ends, so repeats are gapless.
  *
- *   mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3
- *   mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw
+ *   mp3play [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mp3
+ *   mp3play -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mp3 > out.raw
  *
  *   -q      quiet: no messages from mp3play
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -37,6 +37,7 @@
  *           (SIGURG: mute on/off)
  *   -m      start muted
  *   -t      report the position on stderr every 0.5 s
+ *   -s POS  start at POS: seconds, m:ss or h:mm:ss (first pass only)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Ctrl-C stops at once; a second Ctrl-C kills the program.
@@ -194,8 +195,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3\n"
-            "       mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw\n");
+            "usage: mp3play [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mp3\n"
+            "       mp3play -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mp3 > out.raw\n");
 }
 
 int main(int argc, char **argv) {
@@ -213,6 +214,11 @@ int main(int argc, char **argv) {
             /* -m, -t: volume.h */
         } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            if (pos_option(argv[++i]) < 0) {
                 usage();
                 return 2;
             }
@@ -265,6 +271,14 @@ int main(int argc, char **argv) {
         mp3dec_ex_close(&dec);
         return 1;
     }
+    /* -s: minimp3 jumps exactly (MP3D_SEEK_TO_SAMPLE); positions count
+       samples of all channels */
+    if (pos_skip_s > 0) {
+        uint64_t to = (uint64_t)(pos_skip_s * dec.info.hz + 0.5) *
+                      (uint64_t)dec.info.channels;
+        if (to < dec.samples && mp3dec_ex_seek(&dec, to) == 0)
+            pos_skip_s = 0;
+    }
     if (!o.quiet)
         fprintf(stderr, "mp3play: %s: %d Hz, %s, %d kbit/s\n", path,
                 dec.info.hz, dec.info.channels == 1 ? "mono" : "stereo",
@@ -301,6 +315,10 @@ int main(int argc, char **argv) {
             if (n == 0 || !pcm || info.channels < 1)
                 break;
             frames++;
+            n = (size_t)pos_skip(pcm, (long)(n / (size_t)info.channels),
+                                 info.channels, info.hz) * (size_t)info.channels;
+            if (n == 0)
+                continue;       /* -s: before the start position */
             if (emit(&o, pcm, (int)(n / (size_t)info.channels),
                      info.channels, info.hz) < 0) {
                 if (!stop) {

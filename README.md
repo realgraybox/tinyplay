@@ -104,17 +104,17 @@ default). Less can make midiplay stutter in dense passages.
 
 ## Use
 
-    flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-
-    flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw
-    midiplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mid|-
-    midiplay -p [-q] [-r N] [-v N] [-m] [-t] file.mid > out.raw
-    mp3play [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.mp3
-    mp3play -p [-q] [-r N] [-v N] [-m] [-t] file.mp3 > out.raw
-    oggplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.ogg|-
-    oggplay -p [-q] [-r N] [-v N] [-m] [-t] file.ogg > out.raw
-    opusplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.opus|-
-    opusplay -p [-q] [-r N] [-v N] [-m] [-t] file.opus > out.raw
-    wavplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.wav|-
+    flacplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.flac|-
+    flacplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.flac > out.raw
+    midiplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mid|-
+    midiplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mid > out.raw
+    mp3play [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.mp3
+    mp3play -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.mp3 > out.raw
+    oggplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.ogg|-
+    oggplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.ogg > out.raw
+    opusplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.opus|-
+    opusplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.opus > out.raw
+    wavplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.wav|-
     tinyplay.sh [-r N] file
     tinyplay-ui.sh [-v N] file...
     tinyctl.sh [-p PID] pause|resume|toggle|up|down|mute|stop|status
@@ -126,6 +126,8 @@ default). Less can make midiplay stutter in dense passages.
     -v N    start volume in percent, 0-100 (default 100)
     -m      start muted
     -t      report the playing position on stderr every 0.5 s
+    -s POS  start at POS: seconds (12.5), m:ss or h:mm:ss; -r's
+            later passes start at the beginning
     -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
 Ctrl-C stops at once; a second Ctrl-C kills the player.
@@ -230,9 +232,11 @@ terminal.)
 ## For front ends
 
 A front end runs one player per file and controls it with the signals
-above. -v and -m set the volume and mute it starts with. With -t the
+above. -v and -m set the volume and mute it starts with; -s where it
+starts, so a click on a progress bar starts a new player there. With -t the
 player reports what has been heard, every half second, from the start
-of the pass (-r starts each pass again at 0):
+of the pass, counting from -s's position (-r starts each later pass
+again at 0):
 
     mp3play: time 12.5
 
@@ -250,6 +254,15 @@ are for people and may change.
 Front ends: tinyplay-ui.sh (keys, in a terminal), tinyctl.sh (remote
 control from scripts), and tinyplayx, an X11 player of 166 KB static
 (https://github.com/realgraybox/tinyplayx).
+
+How -s gets there: FLAC, MP3, Ogg Vorbis and WAV jump to the exact
+sample (FLAC by the file's seek table, which encoders write by default;
+without one dr_flac reads its way there frame by frame). Opus jumps by
+the Ogg pages and decodes the last 80 ms before the position, which
+Opus needs to settle. MIDI has no seek in mmidi, so midiplay renders
+up to the position and drops it: fast enough on a modern CPU (a few
+minutes in takes well under a second), slower on old ones. From stdin
+every player decodes up to the position.
 
 ## Tests
 

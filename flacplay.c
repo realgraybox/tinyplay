@@ -23,8 +23,8 @@
 /*
  * Tiny FLAC player: mackron/dr_flac for decoding, audio.c for output.
  *
- *   flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-
- *   flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw
+ *   flacplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.flac|-
+ *   flacplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.flac > out.raw
  *
  *   -q      quiet: no messages from flacplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -35,6 +35,7 @@
  *           (SIGURG: mute on/off)
  *   -m      start muted
  *   -t      report the position on stderr every 0.5 s
+ *   -s POS  start at POS: seconds, m:ss or h:mm:ss (first pass only)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Any bit depth (8 to 32) is played as 16 bit, any rate as it is (the
@@ -254,8 +255,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-\n"
-            "       flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw\n");
+            "usage: flacplay [-q] [-r N] [-v N] [-m] [-t] [-s POS] [-b pulse|oss|tinyalsa] file.flac|-\n"
+            "       flacplay -p [-q] [-r N] [-v N] [-m] [-t] [-s POS] file.flac > out.raw\n");
 }
 
 /*
@@ -338,6 +339,15 @@ static int dec_open(const char *path) {
     return 0;
 }
 
+/* -s: dr_flac jumps exactly; not on a pipe (pos_skip() drops instead) */
+static void dec_seek(void) {
+    drflac_uint64 to = (drflac_uint64)(pos_skip_s * fl->sampleRate + 0.5);
+
+    if (fl_close_file && (fl->totalPCMFrameCount == 0 || to < fl->totalPCMFrameCount) &&
+        drflac_seek_to_pcm_frame(fl, to))
+        pos_skip_s = 0;
+}
+
 static void dec_describe(const char *path) {
     fprintf(stderr, "flacplay: %s: %u Hz, %u bit, %s\n", path,
             (unsigned)fl->sampleRate, (unsigned)fl->bitsPerSample,
@@ -389,6 +399,11 @@ int main(int argc, char **argv) {
                 usage();
                 return 2;
             }
+        } else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) {
+            if (pos_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
         } else if (strcmp(argv[i], "-q") == 0) {
             quiet = 1;
         } else if (strcmp(argv[i], "-p") == 0) {
@@ -425,6 +440,8 @@ int main(int argc, char **argv) {
         dec_close();
         return 1;
     }
+    if (pos_skip_s > 0)
+        dec_seek();
     if (!quiet)
         dec_describe(path);
 
@@ -461,6 +478,9 @@ int main(int argc, char **argv) {
             continue;
         }
 
+        n = pos_skip(pcm, n, channels, rate);     /* -s */
+        if (n == 0)
+            continue;
         if (emit(&o, pcm, (int)n, channels, rate) < 0) {
             if (!stop) {
                 if (o.to_stdout || o.rate)
