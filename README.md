@@ -195,7 +195,11 @@ tinyplay-ui.sh plays files with keys to control them:
 
     space, p    pause / go on        m          mute on/off
     +, up       louder               n, right   next file
-    -, down     softer               q, Ctrl-C  quit
+    -, down     softer               b, left    back (see below)
+                                     q, Ctrl-C  quit
+
+b goes to the start of the file playing, or within its first 3 s to
+the file before, as most players do.
 
 It shows one status line (playing or paused, volume, muted) and
 carries the volume over from file to file. It uses the player for the

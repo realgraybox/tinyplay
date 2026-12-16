@@ -8,6 +8,8 @@
 #   -, down       softer
 #   m             mute on/off (louder or softer also end it)
 #   n, right      next file
+#   b, left       back: the start of this file; within its first 3 s,
+#                 the file before
 #   q, Ctrl-C     quit
 #
 # -v N: the start volume in percent, 0-100. The volume carries over to
@@ -91,12 +93,19 @@ stop_player() {
   fi
 }
 
+# b: the start of this file, or within its first 3 s the one before
+back() {
+  if [ $(($(date +%s) - started)) -lt 3 ] && [ $n -gt 1 ]; then go=-1
+  else go=0; fi
+  stop_player
+}
+
 status() {
   percent
   if [ $paused = 1 ]; then s=paused; else s=playing; fi
   if [ $gain -gt 0 ] && [ $pct -eq 0 ]; then v='<1%'; else v="$pct%"; fi
   [ $muted = 1 ] && v="$v, muted"
-  printf '\r  %s, volume %s   [space pause, +/- volume, m mute, n next, q quit]\033[K' "$s" "$v"
+  printf '\r  %s, volume %s   [space pause, +/- volume, m mute, n/b next/back, q quit]\033[K' "$s" "$v"
 }
 
 old=$(stty -g)
@@ -114,16 +123,20 @@ trap '' TSTP
 stty -icanon -echo min 0 time 2
 
 esc=$(printf '\033')
-n=0
+n=1             # the file playing: the n-th argument
+go=1            # where to after it: 1 next, 0 again, -1 the one before
 quit=0
-for f in "$@"; do
-  n=$((n + 1))
-  [ $quit = 1 ] && break
+while [ $n -ge 1 ] && [ $n -le $# ] && [ $quit = 0 ]; do
+  eval "f=\${$n}"
   printf '\r\033[K[%d/%d] %s\n' $n $# "$f"
   if ! player_for "$f"; then
     echo "tinyplay-ui.sh: no player for $f"
+    # on in the same direction; back from the first goes forward
+    if [ $go = -1 ] && [ $n -gt 1 ]; then n=$((n - 1)); else go=1; n=$((n + 1)); fi
     continue
   fi
+  go=1
+  started=$(date +%s)
   percent
   muted=0
   paused=0
@@ -140,12 +153,14 @@ for f in "$@"; do
       -|_)     down; sig USR2 ;;
       m|M)     muted=$((1 - muted)); sig URG ;;
       n|N)     stop_player ;;
+      b|B)     back ;;
       q|Q)     quit=1; stop_player ;;
       "$esc")  k=$(dd bs=1 count=2 2>/dev/null)
                case $k in
                  '[A'|OA) up; sig USR1 ;;
                  '[B'|OB) down; sig USR2 ;;
                  '[C'|OC) stop_player ;;
+                 '[D'|OD) back ;;
                esac ;;
       '')      # nothing pressed: the status line once the player's
                # own start-up messages (if any) are out
@@ -156,4 +171,7 @@ for f in "$@"; do
   done
   [ -n "$pid" ] && wait "$pid"
   pid=
+  n=$((n + go))
+  if [ $n -lt 1 ]; then n=1; fi
 done
+exit 0
