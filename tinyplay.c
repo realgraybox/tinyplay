@@ -188,7 +188,7 @@ static const char *file_arg(int argc, char **argv) {
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-r") == 0 || strcmp(argv[i], "--loop") == 0 ||
-            strcmp(argv[i], "-b") == 0) {
+            strcmp(argv[i], "-b") == 0 || strcmp(argv[i], "-v") == 0) {
             i++;
             continue;
         }

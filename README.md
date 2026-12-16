@@ -13,6 +13,7 @@ aplay ...).
     wavplay     WAV, mono/stereo: PCM 8/16/24/32 bit, float, A-law,
                 u-law, Microsoft ADPCM, IMA ADPCM
     tinyplay.sh plays any of these with the best player found
+    tinyctl.sh  pause, resume, louder, softer, stop while they play
     tinyplay    optional: the players in one binary (opusplay only
                 when asked for)
 
@@ -102,23 +103,25 @@ default). Less can make midiplay stutter in dense passages.
 
 ## Use
 
-    flacplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.flac|-
-    flacplay -p [-q] [-r N] file.flac > out.raw
-    midiplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.mid|-
-    midiplay -p [-q] [-r N] file.mid > out.raw
-    mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3
-    mp3play -p [-q] [-r N] file.mp3 > out.raw
-    oggplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.ogg|-
-    oggplay -p [-q] [-r N] file.ogg > out.raw
-    opusplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.opus|-
-    opusplay -p [-q] [-r N] file.opus > out.raw
-    wavplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.wav|-
+    flacplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.flac|-
+    flacplay -p [-q] [-r N] [-v N] file.flac > out.raw
+    midiplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mid|-
+    midiplay -p [-q] [-r N] [-v N] file.mid > out.raw
+    mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3
+    mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw
+    oggplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.ogg|-
+    oggplay -p [-q] [-r N] [-v N] file.ogg > out.raw
+    opusplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.opus|-
+    opusplay -p [-q] [-r N] [-v N] file.opus > out.raw
+    wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav|-
     tinyplay.sh [-r N] file
+    tinyctl.sh [-p PID] pause|resume|toggle|up|down|stop|status
 
     -q      no messages from the player
     -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
             (all but wavplay also take --loop N)
     -b B    use only this audio backend
+    -v N    start volume in percent, 0-100 (default 100)
     -p      raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
 
 Ctrl-C stops at once; a second Ctrl-C kills the player.
@@ -171,6 +174,35 @@ tinyplay.sh tries the usual players first and the tinyplay ones last;
 see the list at its top. Use it as the sound player of programs that
 run a command per file, e.g. fkiss -midiplayer "tinyplay.sh -r %r".
 
+## Volume and pause while playing
+
+Every player takes signals while it plays:
+
+    SIGUSR1   3 dB louder, up to 100%
+    SIGUSR2   3 dB softer; one step below about -48 dB is silence
+    SIGSTOP   pause; SIGCONT goes on
+    SIGTERM   stop (as Ctrl-C)
+
+so anything that can send a signal can be the remote control: a
+script, a GTK or Qt front end, a key binding in the window manager.
+tinyctl.sh does it from the command line, for every player running or
+for one (-p PID):
+
+    tinyctl.sh down             # softer
+    tinyctl.sh toggle           # pause / go on
+    tinyctl.sh status           # pid, name, playing or paused
+
+The volume scales the samples in the player before they are output:
+the same on every backend and with -p, never louder than the file (no
+clipping), and the system mixer is left alone. At 100% the samples
+are untouched. A change is heard after the output buffer, about
+0.1 s. Pause stops the player process; a paused player keeps the
+sound device, so a program that needs the device to itself (ALSA hw:
+or OSS without a sound server) waits until it goes on or stops. A
+player started in the foreground of a terminal shows as Stopped there
+when paused, and the shell's prompt comes back; tinyctl.sh resume (or
+fg) continues it.
+
 ## Tests
 
     tests/test_mp3_files.sh DIR         decode every .mp3 in DIR
@@ -207,8 +239,8 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
 ## Layout
 
     flacplay.c midiplay.c mp3play.c oggplay.c opusplay.c wavplay.c
-    tinyplay.c
-    tinyplay.sh Makefile
+    tinyplay.c volume.h
+    tinyplay.sh tinyctl.sh Makefile
     audio/        copy of realgraybox/audio (commit 0d50636)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
                   realgraybox/mmidi v1 (commit 3e5ced4), zlib
