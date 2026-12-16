@@ -25,13 +25,16 @@
  * minimp3_ex skips ID3/APE tags and, from the LAME/Xing header, the
  * encoder's added silence at both ends, so repeats are gapless.
  *
- *   mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3
- *   mp3play -p [-q] [-r N] file.mp3 > out.raw
+ *   mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3
+ *   mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw
  *
  *   -q      quiet: no messages from mp3play
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
  *           (--loop N is the same)
  *   -b B    use only this audio backend
+ *   -v N    start volume in percent, 0-100 (default 100); while it
+ *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
+ *           (SIGURG: mute on/off)
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Ctrl-C stops at once; a second Ctrl-C kills the program.
@@ -53,6 +56,7 @@
 #include "third_party/minimp3.h"
 #include "third_party/minimp3_ex.h"
 #include "audio/audio.h"
+#include "volume.h"
 
 #define PIPE_RATE 44100
 
@@ -137,6 +141,7 @@ static int emit(struct out *o, const int16_t *pcm, int samples,
     } else {
         memcpy(st, pcm, (size_t)samples * 2 * sizeof(*pcm));
     }
+    vol_apply(st, (size_t)samples * 2);
 
     if (o->to_stdout) {
         if (rate != o->pipe_rate) {     /* new rate: start afresh */
@@ -182,8 +187,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: mp3play [-q] [-r N] [-b pulse|oss|tinyalsa] file.mp3\n"
-            "       mp3play -p [-q] [-r N] file.mp3 > out.raw\n");
+            "usage: mp3play [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.mp3\n"
+            "       mp3play -p [-q] [-r N] [-v N] file.mp3 > out.raw\n");
 }
 
 int main(int argc, char **argv) {
@@ -197,7 +202,12 @@ int main(int argc, char **argv) {
     o.backend = AUDIO_BACKEND_NONE;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-q") == 0) {
+        if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
+            if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-q") == 0) {
             o.quiet = 1;
         } else if (strcmp(argv[i], "-p") == 0) {
             o.to_stdout = 1;
@@ -221,6 +231,9 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
+    /* at once: a volume signal before it would end the player */
+    vol_init("mp3play", o.quiet);
+
     if (!path) {
         usage();
         return 2;

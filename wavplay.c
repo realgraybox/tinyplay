@@ -23,13 +23,16 @@
 /*
  * Tiny WAV player using audio.c.
  *
- *   wavplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.wav
+ *   wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav
  *   wavplay -b oss - < file.wav
  *
  *   -q      quiet: no messages from wavplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
  *           (files only, not stdin)
  *   -b B    use only this audio backend
+ *   -v N    start volume in percent, 0-100 (default 100); while it
+ *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
+ *           (SIGURG: mute on/off)
  *
  * Plays WAV, mono or stereo, any rate: PCM 8/16/24/32 bit, 32/64 bit
  * float, A-law, u-law, Microsoft ADPCM and IMA ADPCM (also inside
@@ -40,6 +43,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "audio/audio.h"
+#include "volume.h"
 
 #include <signal.h>
 #include <stdint.h>
@@ -444,7 +448,7 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 }
 
 static void usage(void) {
-    fprintf(stderr, "usage: wavplay [-q] [-r N] [-b pulse|oss|tinyalsa] file.wav|-\n");
+    fprintf(stderr, "usage: wavplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.wav|-\n");
 }
 
 int main(int argc, char **argv) {
@@ -461,7 +465,12 @@ int main(int argc, char **argv) {
     int unlimited, adpcm, quiet = 0, i, rc = 0;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-q") == 0) {
+        if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
+            if (vol_option(argv[++i]) < 0) {
+                usage();
+                return 2;
+            }
+        } else if (strcmp(argv[i], "-q") == 0) {
             quiet = 1;
         } else if (strcmp(argv[i], "-r") == 0 && i + 1 < argc) {
             char *end;
@@ -482,6 +491,9 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
+    /* at once: a volume signal before it would end the player */
+    vol_init("wavplay", quiet);
+
     if (!path) {
         usage();
         return 2;
@@ -580,6 +592,7 @@ int main(int argc, char **argv) {
                 out[2 * k] = p[0];
                 out[2 * k + 1] = p[w.channels - 1];
             }
+            vol_apply(out, n * 2);
             if (audio_write(out, (int)n) < 0) {
                 fprintf(stderr, "wavplay: audio_write failed\n");
                 rc = 1;
