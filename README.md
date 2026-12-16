@@ -259,10 +259,10 @@ How -s gets there: FLAC, MP3, Ogg Vorbis and WAV jump to the exact
 sample (FLAC by the file's seek table, which encoders write by default;
 without one dr_flac reads its way there frame by frame). Opus jumps by
 the Ogg pages and decodes the last 80 ms before the position, which
-Opus needs to settle. MIDI jumps with mmidi's mm_skip(): the events up to the position are
-applied without rendering, so it is instant; notes held at that point
-stay silent until the next one begins. From stdin
-every player decodes up to the position.
+Opus needs to settle. MIDI jumps with mmidi's mm_skip(): the events
+up to the position are applied without rendering, so it is instant;
+notes held at that point stay silent until the next one begins. From
+stdin, the others decode up to the position.
 
 ## Tests
 
