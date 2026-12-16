@@ -23,8 +23,8 @@
 /*
  * Tiny FLAC player: mackron/dr_flac for decoding, audio.c for output.
  *
- *   flacplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.flac|-
- *   flacplay -p [-q] [-r N] [-v N] file.flac > out.raw
+ *   flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-
+ *   flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw
  *
  *   -q      quiet: no messages from flacplay
  *   -r N    play N times, gapless; N < 1 (e.g. -1): until stopped
@@ -33,6 +33,8 @@
  *   -v N    start volume in percent, 0-100 (default 100); while it
  *           plays, SIGUSR1 turns it up 3 dB and SIGUSR2 down 3 dB
  *           (SIGURG: mute on/off)
+ *   -m      start muted
+ *   -t      report the position on stderr every 0.5 s
  *   -p      write raw PCM to stdout instead (S16_LE, 44100 Hz, stereo)
  *
  * Any bit depth (8 to 32) is played as 16 bit, any rate as it is (the
@@ -202,6 +204,8 @@ static int emit(struct out *o, const int16_t *pcm, int frames,
 
     to_stereo(pcm, frames, channels, st);
     vol_apply(st, (size_t)frames * 2);
+    if (o->to_stdout)
+        pos_written(frames, rate, 0);
 
     if (o->to_stdout) {
         if (rate != o->pipe_rate) {     /* new rate: start afresh */
@@ -230,7 +234,10 @@ static int emit(struct out *o, const int16_t *pcm, int frames,
         }
         o->rate = rate;
     }
-    return audio_write(st, frames);
+    if (audio_write(st, frames) < 0)
+        return -1;
+    pos_written(frames, rate, 1);
+    return 0;
 }
 
 static int parse_backend(const char *s, enum audio_backend *b) {
@@ -247,8 +254,8 @@ static int parse_backend(const char *s, enum audio_backend *b) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: flacplay [-q] [-r N] [-v N] [-b pulse|oss|tinyalsa] file.flac|-\n"
-            "       flacplay -p [-q] [-r N] [-v N] file.flac > out.raw\n");
+            "usage: flacplay [-q] [-r N] [-v N] [-m] [-t] [-b pulse|oss|tinyalsa] file.flac|-\n"
+            "       flacplay -p [-q] [-r N] [-v N] [-m] [-t] file.flac > out.raw\n");
 }
 
 /*
@@ -375,7 +382,9 @@ int main(int argc, char **argv) {
     o.backend = AUDIO_BACKEND_NONE;
 
     for (i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
+        if (vol_flag(argv[i])) {
+            /* -m, -t: volume.h */
+        } else if (strcmp(argv[i], "-v") == 0 && i + 1 < argc) {
             if (vol_option(argv[++i]) < 0) {
                 usage();
                 return 2;
@@ -448,6 +457,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "flacplay: -r needs a file, not a pipe\n");
                 break;
             }
+            pos_pass(0, 0);
             continue;
         }
 
