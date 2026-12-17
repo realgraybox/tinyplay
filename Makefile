@@ -7,17 +7,19 @@
 #   make FLAC_CRC=1       flacplay checks FLAC frame checksums
 #   make MIDI_FIT=-DMM_FIT_NONE   midiplay with mmidi's hand-made
 #                         instruments only (smaller; see mmidi's README)
+#   make multi MULTI_MIDI_FIT=...  tinyplay's MIDI instruments, if not
+#                         MIDI_FIT's (MULTI_MIDI_FIT= : the default bank)
 #   make multi            all players in one binary, tinyplay
 #                         (without opusplay: it would add 110 KB)
 #   make multi OPUS=1     tinyplay with opusplay too (make clean first
 #                         when switching)
 #   make install-multi    it, plus a link for each player name
 #                         (LINK="ln -f" for hard links)
-#   make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static
+#   make dist VERSION=1.1.0 PLATFORM=i386-linux-uclibc-static
 #                         release archive: all players, tinyplay,
 #                         tinyplay.sh, tinyplay-ui.sh, tinyctl.sh,
-#                         README, licenses;
-#                         + .sha256
+#                         README, licenses; + .sha256 (the release
+#                         build: see README, "Release archives")
 #                         (dynamic build: also LDFLAGS="-s -Wl,--gc-sections")
 
 CC       ?= cc
@@ -29,10 +31,13 @@ LDLIBS   ?= -lm
 PREFIX   ?= /usr/local
 FLAC_CRC ?=
 MIDI_FIT ?=
+# tinyplay's MIDI instruments; the same as midiplay's unless set
+# (releases: midiplay MM_FIT_NONE, small; tinyplay the default bank)
+MULTI_MIDI_FIT ?= $(MIDI_FIT)
 OPUS     ?=
 BINDIR   ?= $(PREFIX)/bin
 LINK     ?= ln -sf
-VERSION  ?= 1.0.0
+VERSION  ?= 1.1.0
 PLATFORM ?= $(shell uname -m)-linux
 
 # Pulse/PipeWire buffer: 120 ms, the server taking 20 ms at a time (as
@@ -133,7 +138,7 @@ $(M)/volume.o: volume.c volume.h audio/audio.h
 	$(CC) $(ALL_CFLAGS) -c volume.c -o $@
 $(M)/mmidi.o: $(MMIDI)/mmidi.c $(MMIDI)/mmidi.h $(MMIDI)/gm_tables.h
 	@mkdir -p $(M)
-	$(CC) $(ALL_CFLAGS) -DMM_NO_OSS $(MIDI_FIT) -c $(MMIDI)/mmidi.c -o $@
+	$(CC) $(ALL_CFLAGS) -DMM_NO_OSS $(MULTI_MIDI_FIT) -c $(MMIDI)/mmidi.c -o $@
 $(M)/audio.o: $(AUDIO_DEP)
 	@mkdir -p $(M)
 	$(CC) $(ALL_CFLAGS) -c audio/audio.c -o $@

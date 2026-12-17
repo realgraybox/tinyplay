@@ -46,16 +46,26 @@ Options:
     make MIDI_FIT=-DMM_FIT_NONE         # midiplay: hand-made instruments
                                         # only (smaller)
     make multi OPUS=1                   # tinyplay with opusplay inside
+    make MULTI_MIDI_FIT=...             # tinyplay's MIDI instruments,
+                                        # if not MIDI_FIT's
 
 ## Release archives
 
-    make dist VERSION=1.0.0 PLATFORM=i386-linux-uclibc-static \
-              CC=i386-linux-uclibc-gcc ARCH=-march=i386
-    make dist VERSION=1.0.0 PLATFORM=x86_64-linux-glibc \
-              LDFLAGS="-s -Wl,--gc-sections"        # dynamic
+    make clean
+    make dist VERSION=1.1.0 PLATFORM=i386-linux-uclibc-static \
+              CC=i386-linux-uclibc-gcc ARCH=-march=i386 \
+              MIDI_FIT=-DMM_FIT_NONE MULTI_MIDI_FIT= OPUS=1
+
+That is the release build since 1.1.0: midiplay with mmidi's small
+hand-made instruments, tinyplay with the fuller default bank and with
+opusplay. A dynamic glibc build:
+
+    make dist VERSION=1.1.0 PLATFORM=x86_64-linux-glibc \
+              LDFLAGS="-s -Wl,--gc-sections"
 
 Each makes tinyplay-VERSION-PLATFORM.tar.gz (all six players, tinyplay,
-tinyplay.sh, README.md, LICENSE, THIRD-PARTY-NOTICES) and its .sha256.
+tinyplay.sh, tinyplay-ui.sh, tinyctl.sh, README.md, LICENSE,
+THIRD-PARTY-NOTICES) and its .sha256.
 A dynamic build needs at least the glibc of the machine it is built
 on; see which with
 objdump -T tinyplay | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
@@ -302,7 +312,7 @@ damaged files with that mmidi: no crashes, hangs or memory errors.
     flacplay.c midiplay.c mp3play.c oggplay.c opusplay.c wavplay.c
     tinyplay.c volume.h
     tinyplay.sh tinyplay-ui.sh tinyctl.sh Makefile
-    audio/        copy of realgraybox/audio (commit 0d50636)
+    audio/        copy of realgraybox/audio (commit 0231f53)
     third_party/  mmidi/: mmidi.c, mmidi.h, gm_tables.h from
                   realgraybox/mmidi v1 (commit 4a86532), zlib
                   dr_flac.h from mackron/dr_libs (commit dfbebc3),

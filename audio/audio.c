@@ -966,15 +966,24 @@ static void audio_close_tinyalsa(int drain) {
  *
  * Optional compile-time settings:
  *   -DAUDIO_PULSE_APP_NAME="\"mygame\""  name shown in the mixer
- *   -DAUDIO_PULSE_LATENCY_MS=50          target buffer length
+ *   -DAUDIO_PULSE_LATENCY_MS=200         stream buffer length
  *   -DAUDIO_PULSE_PERIOD_MS=20           server takes this much at a time
- *                                        (default: the server decides)
+ *                                        (0: the server decides, and keeps
+ *                                        about half the buffer itself)
  */
 #ifndef AUDIO_PULSE_APP_NAME
 #define AUDIO_PULSE_APP_NAME "audio"
 #endif
+/* 200 ms with a 20 ms period: the whole 200 ms is stream buffer, which
+   rides out a 150 ms stall of the writer. With 50 ms and no period
+   PulseAudio granted a 37.5 ms stream buffer, and a 30 ms stall of the
+   writer already ran it dry. A program that needs a short delay (a game)
+   sets both lower. */
 #ifndef AUDIO_PULSE_LATENCY_MS
-#define AUDIO_PULSE_LATENCY_MS 50
+#define AUDIO_PULSE_LATENCY_MS 200
+#endif
+#ifndef AUDIO_PULSE_PERIOD_MS
+#define AUDIO_PULSE_PERIOD_MS 20
 #endif
 
 #define PULSE_VERSION                   32u
@@ -1473,7 +1482,7 @@ static int audio_init_pulse(int rate, int channels) {
         tlength = 1;
     tlength *= (uint32_t)channels * 2u;
 
-#if defined(AUDIO_PULSE_PERIOD_MS) && AUDIO_PULSE_PERIOD_MS > 0
+#if AUDIO_PULSE_PERIOD_MS > 0
     /* "early requests": the server keeps only minreq itself and asks
        for more whenever that much has played; tlength stays ours */
     if (pulse_version >= 14) {
