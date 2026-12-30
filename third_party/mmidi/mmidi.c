@@ -979,7 +979,16 @@ static int ev_cmp(const void *x, const void *y) {
     return a->seq < b->seq ? -1 : a->seq > b->seq;
 }
 
-int mm_load_mem(mm_synth *s, const void *data, size_t size) {
+/* a failed load leaves no song: nothing sounds and the synth is live, as after mm_create() */
+static void no_song(mm_synth *s) {
+    memset(s->v, 0, sizeof s->v);
+    reset_chans(s);
+    s->nev = s->cur = s->loaded = s->ended = 0;
+    s->npend = s->ppos = 0;                         /* drop the rest of the last block */
+    s->passes = 0;
+}
+
+static int load_mem(mm_synth *s, const void *data, size_t size) {
     const uint8_t *buf = data;
     size_t pos = 0;
     /* RIFF RMID wrapper: find the embedded MThd */
@@ -1072,15 +1081,22 @@ int mm_load_mem(mm_synth *s, const void *data, size_t size) {
     return s->loaded ? 0 : -1;
 }
 
+int mm_load_mem(mm_synth *s, const void *data, size_t size) {
+    int r = load_mem(s, data, size);
+    if (r < 0) no_song(s);
+    return r;
+}
+
 int mm_load_file(mm_synth *s, const char *path) {
     FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    if (!f) { no_song(s); return -1; }
     long n = -1;
     void *buf = NULL;
     if (!fseek(f, 0, SEEK_END) && (n = ftell(f)) > 0 && !fseek(f, 0, SEEK_SET) &&
         (buf = malloc(n)) && fread(buf, 1, n, f) != (size_t)n) n = -1;
     fclose(f);
     int r = n > 0 && buf ? mm_load_mem(s, buf, n) : -1;
+    if (r < 0) no_song(s);                          /* also when the file could not be read */
     free(buf);
     return r;
 }
