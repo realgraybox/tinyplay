@@ -3,6 +3,7 @@ midiplay
 mp3play
 oggplay
 wavplay
+opusplay
 tinyplay
 multi/
 tinyplay-*.tar.gz
