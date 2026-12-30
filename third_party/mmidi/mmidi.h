@@ -65,7 +65,8 @@ int mm_ended(const mm_synth *s);
 
 /* 1: at its end the loaded song starts again at once, without the tail, and
    mm_render never ends (gapless loops); 0 (default): it plays once. The
-   setting stays across song loads */
+   setting stays across song loads. A song that has already ended does not
+   start again */
 void mm_set_loop(mm_synth *s, int on);
 
 /* how many times the loaded song has started again while looping: 0 during

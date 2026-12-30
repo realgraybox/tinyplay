@@ -768,8 +768,8 @@ static int render_one(mm_synth *s) {
             set_next(s);
         }
         /* looping: at the end the song starts again, gaplessly (a song with
-           no length does not loop) */
-        if (!s->loop || !s->loaded || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
+           no length does not loop, one that has already ended does not come back) */
+        if (!s->loop || !s->loaded || s->ended || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
         for (int i = 0; i < MAXVOICE; i++)
             if (s->v[i].on) { s->v[i].held = 0; release(&s->v[i]); }
         reset_chans(s);
@@ -851,7 +851,8 @@ int mm_passes(const mm_synth *s) {
    size of the calls, as always */
 long mm_skip(mm_synth *s, long frames) {
     if (!s->loaded || frames <= 0) return 0;
-    double from = s->now, target = s->now + frames;
+    double from = s->now - (s->npend - s->ppos);    /* what has been handed out, not what is rendered */
+    double target = from + frames;
     memset(s->v, 0, sizeof s->v);
 #ifndef MM_NO_REVERB
     rv_clear(&s->rv);
@@ -866,7 +867,7 @@ long mm_skip(mm_synth *s, long frames) {
             } else play_event(s, e);
             set_next(s);
         }
-        if (!s->loop || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
+        if (!s->loop || s->ended || s->cur < s->nev || !s->ev[s->nev - 1].tick) break;
         reset_chans(s);              /* looping: on into the next pass, as mm_render */
         s->cur = 0; s->last_tick = 0; s->tempo = 500000;
         s->passes++;
